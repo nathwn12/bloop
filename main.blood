@@ -19,7 +19,6 @@ pub extern service BloopTray {
     fn bloop_pick_folder_poll(mut buf: [u8]) -> i32 = "bloop_pick_folder_poll"
     fn bloop_font_path(mut buf: [u8]) -> i32 = "bloop_font_path"
     fn bloop_icon_rgba(mut buf: [u8]) -> i32 = "bloop_icon_rgba"
-    fn bloop_menu_popup(menu: i32, state: i32) -> i32 = "bloop_menu_popup"
     fn bloop_about() -> i32 = "bloop_about"
     fn bloop_open_home() -> i32 = "bloop_open_home"
     fn bloop_window() -> u64 = "bloop_window"
@@ -65,7 +64,6 @@ pub enum Msg {
     CaptureCancel
     RetryRuntime
     RedoSetup
-    Menu(u8)
     About
     ChromeInit
     WinCapBtn(i32)
@@ -486,32 +484,17 @@ fn bar_text(mut v: ui.View<Msg>, key: str, s: str, pt: f32, face: u8, c: ui.Colo
 }
 
 fn chrome_palette() -> (ui.Color, ui.Color, ui.Color, ui.Color, ui.Color, ui.Color, ui.Color) {
-    // Match BLEEK's native chrome tokens exactly.
+    // Bloop's native chrome tokens (shared Blood palette).
     (ui.Color.srgb(14, 10, 11, 1.0), ui.Color.srgb(37, 24, 31, 1.0),
      ui.Color.srgb(46, 34, 38, 1.0), ui.Color.srgb(70, 52, 59, 1.0),
-     ui.Color.srgb(227, 207, 201, 1.0), ui.Color.srgb(185, 159, 163, 1.0),
+     cream(), ui.Color.srgb(185, 159, 163, 1.0),
      ui.Color.srgb(249, 114, 110, 1.0))
 }
 
-fn menubar_btn(mut v: ui.View<Msg>, key: str, label: str, w: f32, menu: u8, pale: ui.Color) {
-    let (_, tile, panel, line, _, _, _) = chrome_palette()
-    let st = v.style(ui.Style {
-        bg: .Some(tile),
-        hover_bg: .Some(panel),
-        pressed_bg: .Some(line),
-        radius: 3.0,
-        ..ui.Style.plain()
-    })
-    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(26.0), align: .Center, justify: .Center, style: st }) { mut v =>
-        v.on_click(.Menu(menu))
-        bar_text(mut v, "label", label, 11.5, ui.FACE_REGULAR, pale)
-    }
-}
-
 fn caption_buttons(mut v: ui.View<Msg>) {
-    let (_, tile, panel, line, pale, _, blood) = chrome_palette()
-    let deepred = ui.Color.srgb(181, 32, 63, 1.0)
-    let cream = ui.Color.srgb(243, 227, 224, 1.0)
+    let (_, tile, panel, line, pale, _, _) = chrome_palette()
+    let deepred = deepred()
+    let cream = cream()
     let plain = v.style(ui.Style {
         bg: .Some(tile), hover_bg: .Some(panel), pressed_bg: .Some(line),
         color: .Some(pale), font: ui.Font.aligned(11.0, ui.FACE_REGULAR, ui.TextAlign.Center),
@@ -526,7 +509,6 @@ fn caption_buttons(mut v: ui.View<Msg>) {
     v.button_box("cap-min", "—", ui.Sizing.Fixed { pt: 46.0 }, ui.Sizing.Fixed { pt: 32.0 }, plain, .WinCapBtn(1))
     v.button_box("cap-max", "□", ui.Sizing.Fixed { pt: 46.0 }, ui.Sizing.Fixed { pt: 32.0 }, plain, .WinCapBtn(2))
     v.button_box("cap-close", "✕", ui.Sizing.Fixed { pt: 46.0 }, ui.Sizing.Fixed { pt: 32.0 }, close, .WinCapBtn(3))
-    let _ = blood
 }
 
 fn draw_top_bar(s: State, mut v: ui.View<Msg>) {
@@ -555,13 +537,6 @@ fn draw_top_bar(s: State, mut v: ui.View<Msg>) {
         }
         v.spacer("caption-space", ui.Sizing.Fill, ui.Sizing.Hug)
         caption_buttons(mut v)
-    }
-    v.row("menubar", ui.Box { w: .Fill, h: .Fixed(30.0), gap: 2.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: bar }) { mut v =>
-        menubar_btn(mut v, "mb-file", "File", 44.0, 1u8, pale)
-        menubar_btn(mut v, "mb-action", "Action", 58.0, 2u8, pale)
-        menubar_btn(mut v, "mb-view", "View", 52.0, 3u8, pale)
-        menubar_btn(mut v, "mb-help", "Help", 52.0, 4u8, pale)
-        v.spacer("mb-space", ui.Sizing.Fill, ui.Sizing.Hug)
     }
     v.rect("topbar-rule", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(ui.Color.srgb(105, 58, 67, 1.0)), ..ui.Style.plain() }) })
 }
@@ -642,25 +617,6 @@ fn hot_tag(s: State, which: u64) -> str {
 }
 
 
-fn wide_btn(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg, primary: bool, dark: bool) {
-    let (_, _, panel, bord, txt, _, acc) = palette(dark)
-    let st = if primary {
-        v.style(ui.Style {
-            bg: .Some(deepred()), hover_bg: .Some(acc), pressed_bg: .Some(deepred()),
-            color: .Some(cream()), radius: 3.0,
-            font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, ui.TextAlign.Center),
-            ..ui.Style.plain()
-        })
-    } else {
-        v.style(ui.Style {
-            bg: .Some(panel), hover_bg: .Some(bord), pressed_bg: .Some(acc),
-            border: .Some(bord), border_w: 1.0, color: .Some(txt), radius: 3.0,
-            font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, ui.TextAlign.Center),
-            ..ui.Style.plain()
-        })
-    }
-    v.button_box(key, label, ui.Sizing.Fill, ui.Sizing.Fixed { pt: 34.0 }, st, move msg)
-}
 
 fn draw_main(s: State, mut v: ui.View<Msg>) {
     let dark = s.set.theme != "light"
@@ -679,9 +635,18 @@ fn draw_main(s: State, mut v: ui.View<Msg>) {
     let shot_label = if s.set.hot_shot == "" { "Screenshot · Set shortcut…" } else { "Screenshot${hot_tag(s, 0u64)}" }
     let rec_label = if s.set.hot_rec == "" { "Record · Set shortcut…" } else if s.pipe.mode == 1u64 { "Stop (${s.rec_clock})" } else { "Record${hot_tag(s, 1u64)}" }
     let clip_label = if s.set.hot_replay == "" { "Clip · Set shortcut…" } else { "Clip${hot_tag(s, 2u64)}" }
-    wide_btn(mut v, "shot", shot_label, shot_msg, false, dark)
-    wide_btn(mut v, "rec", rec_label, rec_msg, true, dark)
-    wide_btn(mut v, "replaysave", clip_label, clip_msg, false, dark)
+    let wide = v.width() >= 560.0
+    if wide {
+        v.row("actionrow", ui.Box { gap: 8.0 }, |mut v| {
+            pbtn(mut v, "shot", shot_label, shot_msg, dark)
+            primary_btn(mut v, "rec", rec_label, rec_msg)
+            pbtn(mut v, "replaysave", clip_label, clip_msg, dark)
+        })
+    } else {
+        pbtn(mut v, "shot", shot_label, shot_msg, dark)
+        primary_btn(mut v, "rec", rec_label, rec_msg)
+        pbtn(mut v, "replaysave", clip_label, clip_msg, dark)
+    }
     if s.capture_slot >= 0i64 {
         let which = if s.capture_slot == 0i64 { 0u64 } else if s.capture_slot == 1i64 { 1u64 } else { 2u64 }
         v.text("capturehint", "Press keys for ${slot_name(which)} shortcut (Esc cancels)", acc_st)
@@ -691,8 +656,15 @@ fn draw_main(s: State, mut v: ui.View<Msg>) {
     if eff < s.set.replay_secs {
         v.text("estimate", "Memory holds about ${eff} seconds", dim_st)
     }
-    wide_btn(mut v, "advanced", "Advanced >", .Advanced, false, dark)
-    wide_btn(mut v, "quit", "Quit", .Quit, false, dark)
+    if wide {
+        v.row("navrow", ui.Box { gap: 8.0 }, |mut v| {
+            abtn(mut v, "advanced", "Advanced >", .Advanced, dark)
+            pbtn(mut v, "quit", "Quit", .Quit, dark)
+        })
+    } else {
+        abtn(mut v, "advanced", "Advanced >", .Advanced, dark)
+        pbtn(mut v, "quit", "Quit", .Quit, dark)
+    }
 }
 
 fn draw_capture_row(s: State, mut v: ui.View<Msg>, which: u64, dark: bool) {
@@ -1019,15 +991,6 @@ fn load_brand(host: u64) -> Option<ui.ImageId> needs { ui.WindowHost, BloopTray 
     Option.Some(ui.ImageId { raw: raw.to_u32() })
 }
 
-fn menu_mask(s: State) -> i32 {
-    let mask: i32 = 0
-    if s.set.setup_done { mask = mask + 1 }
-    if s.runtime_ok { mask = mask + 2 }
-    if s.set.theme != "light" { mask = mask + 4 }
-    if s.detail_open { mask = mask + 8 }
-    if s.pipe.mode == 1u64 { mask = mask + 16 }
-    mask
-}
 
 
 pub fn run_shot(args: Vec<str>) -> u8 needs { ui.WindowHost, BloopTray } {
@@ -1482,47 +1445,6 @@ pub fn main() -> u8 {
                     .RedoSetup => {
                         s.face = 0u64
                         s.setup_step = 0u64
-                    }
-                    .Menu(m) => {
-                        let id = BloopTray.bloop_menu_popup(m.to_i32(), menu_mask(s))
-                        if id == 1 && (s.pending & 1u64) == 0u64 {
-                            s.pending = s.pending | 1u64
-                            s.status = "Saving screenshot..."
-                        } else if id == 2 && (s.pending & 2u64) == 0u64 {
-                            s.pending = s.pending | 2u64
-                            s.status = "Updating recording..."
-                        } else if id == 3 && (s.pending & 4u64) == 0u64 {
-                            s.pending = s.pending | 4u64
-                            s.status = "Saving clip..."
-                        } else if id == 4 {
-                            bloop.pipeline.shutdown(mut s.pipe)
-                            let _m4 = save_now(s)
-                            cmds.quit()
-                        } else if id == 5 {
-                            s.face = 2u64
-                        } else if id == 6 {
-                            s.face = 0u64
-                            s.setup_step = 0u64
-                        } else if id == 7 {
-                            if ensure_runtime_now(mut s) {
-                                s.runtime_ok = true
-                                s.status = "Media files repaired"
-                            }
-                        } else if id == 8 {
-                            s.set.theme = "dark"
-                            let _m8 = BloopTray.bloop_menu_theme(1)
-                            let _ms8 = save_now(s)
-                        } else if id == 9 {
-                            s.set.theme = "light"
-                            let _m9 = BloopTray.bloop_menu_theme(0)
-                            let _ms9 = save_now(s)
-                        } else if id == 10 {
-                            s.detail_open = !s.detail_open
-                        } else if id == 11 {
-                            let _ab = BloopTray.bloop_about()
-                        } else if id == 12 {
-                            let _hm = BloopTray.bloop_open_home()
-                        }
                     }
                     .About => {
                         let _ab = BloopTray.bloop_about()

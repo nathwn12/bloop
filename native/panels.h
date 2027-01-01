@@ -5,9 +5,8 @@
 #include <stdint.h>
 #include <wchar.h>
 
-// Dark branded detail panel, matching BLEEK's native About convention:
-// RGB(14,10,11) canvas, RGB(37,24,31) 48px header with 3px crimson accent,
-// RGB(70,52,59) border, owner-drawn dark Close button, RichEdit body.
+// Bloop's simple dark About/detail panel: RGB(14,10,11) canvas,
+// RGB(37,24,31) 48px header, RGB(70,52,59) border, owner-drawn Close button.
 
 typedef struct {
     HWND body, close;
@@ -47,7 +46,7 @@ static void panel_content(HWND body, const wchar_t *text) {
     CHARFORMAT2W cf = {0};
     cf.cbSize = sizeof(cf);
     cf.dwMask = CFM_FACE | CFM_SIZE | CFM_COLOR | CFM_BOLD;
-    cf.yHeight = 173;
+    cf.yHeight = 173; // 11.5 logical px in twips
     cf.crTextColor = RGB(243, 227, 224);
     lstrcpyW(cf.szFaceName, L"Segoe UI");
     SendMessageW(body, WM_SETREDRAW, FALSE, 0);
@@ -57,33 +56,12 @@ static void panel_content(HWND body, const wchar_t *text) {
     SendMessageW(body, EM_EXLIMITTEXT, 0, INT_MAX);
     SendMessageW(body, EM_SETCHARFORMAT, SCF_DEFAULT, (LPARAM)&cf);
     SendMessageW(body, EM_REPLACESEL, FALSE, (LPARAM)text);
-
     PARAFORMAT2 pf = {0};
     pf.cbSize = sizeof(pf);
-    pf.dwMask = PFM_SPACEAFTER | PFM_TABSTOPS;
+    pf.dwMask = PFM_SPACEAFTER;
     pf.dySpaceAfter = 90;
-    pf.cTabCount = 1;
-    pf.rgxTabs[0] = 1800;
     SendMessageW(body, EM_SETSEL, 0, -1);
     SendMessageW(body, EM_SETPARAFORMAT, 0, (LPARAM)&pf);
-    cf.dwMask = CFM_COLOR | CFM_BOLD;
-    cf.crTextColor = RGB(185, 159, 163);
-    cf.dwEffects = CFE_BOLD;
-    LONG pos = 0;
-    const wchar_t *p = text;
-    while (*p) {
-        size_t len = wcscspn(p, L"\r\n");
-        if (len >= (size_t)(LONG_MAX - pos)) break;
-        const wchar_t *tab = wmemchr(p, L'\t', len);
-        if (tab && tab > p && tab[-1] == L':') {
-            SendMessageW(body, EM_SETSEL, pos, pos + (tab - p));
-            SendMessageW(body, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
-        }
-        pos += (LONG)len + 1;
-        p += len;
-        if (*p == L'\r') ++p;
-        if (*p == L'\n') ++p;
-    }
     SendMessageW(body, EM_SETSEL, 0, 0);
     SendMessageW(body, EM_SETREADONLY, TRUE, 0);
     SendMessageW(body, WM_VSCROLL, SB_TOP, 0);
@@ -96,37 +74,21 @@ static void panel_paint_body(HDC dc, HWND w, const wchar_t *text) {
     HFONT font = panel_font(w, 12);
     HGDIOBJ old = SelectObject(dc, font);
     SetBkMode(dc, TRANSPARENT);
-    int left = panel_px(w, 76), tab = panel_px(w, 196);
-    int step = panel_px(w, 21), y = panel_px(w, 104);
+    SetTextColor(dc, RGB(243, 227, 224));
+    int left = panel_px(w, 28), right = panel_px(w, 460);
+    int step = panel_px(w, 22), y = panel_px(w, 78);
     const wchar_t *p = text;
     int row = 0;
     while (*p) {
         size_t len = wcscspn(p, L"\r\n");
         if (len) {
-            const wchar_t *tabp = wmemchr(p, L'\t', len);
-            int is_label = (tabp && tabp > p && tabp[-1] == L':');
-            SetTextColor(dc, is_label ? RGB(185, 159, 163) : RGB(243, 227, 224));
-            if (tabp) {
-                RECT r1 = {left, y, tab, y + step};
-                RECT r2 = {tab, y, panel_px(w, 460), y + step};
-                wchar_t buf[128];
-                size_t n1 = (size_t)(tabp - p);
-                if (n1 >= 128) n1 = 127;
-                wmemcpy(buf, p, n1); buf[n1] = 0;
-                DrawTextW(dc, buf, -1, &r1, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
-                size_t n2 = len - n1 - 1;
-                if (n2 >= 128) n2 = 127;
-                wmemcpy(buf, tabp + 1, n2); buf[n2] = 0;
-                DrawTextW(dc, buf, -1, &r2, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
-            } else {
-                RECT r = {left, y, panel_px(w, 460), y + step};
-                wchar_t buf[256];
-                if (len >= 256) len = 255;
-                wmemcpy(buf, p, len); buf[len] = 0;
-                DrawTextW(dc, buf, -1, &r, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
-            }
+            RECT r = {left, y, right, y + step};
+            wchar_t buf[256];
+            if (len >= 256) len = 255;
+            wmemcpy(buf, p, len); buf[len] = 0;
+            DrawTextW(dc, buf, -1, &r, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
             y += step;
-            if (row == 0 || row == 3) y += panel_px(w, 21);
+            if (row == 0 || row == 2) y += panel_px(w, 18);
             row++;
         }
         p += len;
@@ -188,8 +150,6 @@ static LRESULT CALLBACK panel_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         r.bottom = panel_px(w, 48);
         panel_fill(dc, r, RGB(37, 24, 31));
         int pad = panel_px(w, 16);
-        RECT mark = {pad, panel_px(w, 15), pad + panel_px(w, 3), panel_px(w, 33)};
-        panel_fill(dc, mark, RGB(249, 114, 110));
         r.left = pad + panel_px(w, 11);
         r.right -= panel_px(w, 52);
         HGDIOBJ old = SelectObject(dc, p->heading);

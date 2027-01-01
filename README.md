@@ -4,9 +4,9 @@ Continuous replay, recording and screenshots for Windows x64, developed by [@nat
 
 ![Bloop main window](docs/screenshot.png)
 
-![Bloop About panel](docs/about.png)
+![Bloop About](docs/about.png)
 
-The integrated native top bar (default Win32 caption removed, 36 px brand row + 30 px flat menubar) carries the Bloop icon, the Cinzel Bold wordmark, a clickable `v0.1.0` version pill, custom minimize/maximize/close buttons, and a File / Action / View / Help menubar wired to real actions. The version pill and Help > About open the dark branded About panel. Closing the window keeps replay active; use the tray menu to reopen settings or quit.
+The integrated native top bar (default Win32 caption removed) carries the Bloop icon, the Cinzel Bold wordmark, a clickable `v0.1.0` version pill (opens About), and native minimize/maximize/close buttons. Bloop keeps its own simple, compact button layout — no top-nav menubar. Closing the window keeps replay active; use the tray menu to reopen settings or quit.
 
 ## Install and usage
 
@@ -17,7 +17,7 @@ Two equivalent editions are published in `%USERPROFILE%\Desktop\bloop\`:
 
 Quit any running Bloop instance from the tray before installing, updating or uninstalling (single-instance mutex `BloopSingleInstance`).
 
-Complete first-run setup (save folder, hotkeys, theme, audio mode). Default hotkeys: `Ctrl+F9` Screenshot, `Ctrl+F10` Record (toggle), `Ctrl+F12` Clip. If a button shows `(unset)`, clicking it sets that shortcut instead of performing the action (press the key combo, or Esc to cancel); once set, clicking performs the action. Replay starts automatically once capture is ready; the tray menu and the File menu also offer Screenshot, Record, Clip and Quit. Advanced settings expose resolution (Native/720p/1080p/1440p), FPS (30/60), bitrate (0 = auto), encoder preset, hotkeys, game mode, autostart and theme.
+Complete first-run setup (save folder, hotkeys, theme, audio mode). Default hotkeys: `Ctrl+F9` Screenshot, `Ctrl+F10` Record (toggle), `Ctrl+F12` Clip. If a button shows `(unset)`, clicking it sets that shortcut instead of performing the action (press the key combo, or Esc to cancel); once set, clicking performs the action. Replay starts automatically once capture is ready; the tray menu also offers Screenshot, Record, Clip and Quit. Advanced settings expose resolution (Native/720p/1080p/1440p), FPS (30/60), bitrate (0 = auto), encoder preset, hotkeys, game mode, autostart and theme.
 
 ## Hardware and media
 

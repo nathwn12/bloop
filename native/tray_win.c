@@ -836,79 +836,16 @@ int bloop_icon_rgba(unsigned char *out, size_t cap) {
     return ok ? 0 : -1;
 }
 
-enum {
-    BLOOP_M_SHOT = 1, BLOOP_M_REC, BLOOP_M_CLIP, BLOOP_M_QUIT,
-    BLOOP_M_ADV, BLOOP_M_REDO, BLOOP_M_REPAIR,
-    BLOOP_M_DARK, BLOOP_M_LIGHT, BLOOP_M_DETAIL,
-    BLOOP_M_ABOUT, BLOOP_M_HOME
-};
-
-static void menu_item(HMENU m, int id, const wchar_t *label, int enabled, int checked) {
-    UINT flags = MF_STRING | (enabled ? MF_ENABLED : MF_GRAYED) | (checked ? MF_CHECKED : 0);
-    AppendMenuW(m, flags, (UINT_PTR)id, label);
-}
-
-int bloop_menu_popup(int menu, int state) {
-    if (menu < 1 || menu > 4) return 0;
-    HWND owner = GetForegroundWindow();
-    if (!owner || !IsWindow(owner)) owner = FindWindowW(NULL, BLOOP_TITLE);
-    if (!owner || !IsWindow(owner)) return 0;
-    HMENU h = CreatePopupMenu();
-    if (!h) return 0;
-    int dark = (state & 4) != 0;
-    int recording = (state & 16) != 0;
-    if (menu == 1) {
-        menu_item(h, BLOOP_M_SHOT, L"Screenshot", 1, 0);
-        menu_item(h, BLOOP_M_REC, recording ? L"Stop recording" : L"Start recording", 1, 0);
-        menu_item(h, BLOOP_M_CLIP, L"Save clip", 1, 0);
-        AppendMenuW(h, MF_SEPARATOR, 0, NULL);
-        menu_item(h, BLOOP_M_QUIT, L"Quit", 1, 0);
-    } else if (menu == 2) {
-        menu_item(h, BLOOP_M_ADV, L"Advanced settings", 1, 0);
-        menu_item(h, BLOOP_M_REDO, L"Redo setup", 1, 0);
-        menu_item(h, BLOOP_M_REPAIR, L"Repair media files", (state & 2) == 0, 0);
-    } else if (menu == 3) {
-        menu_item(h, BLOOP_M_DARK, L"Dark theme", 1, dark);
-        menu_item(h, BLOOP_M_LIGHT, L"Light theme", 1, !dark);
-        AppendMenuW(h, MF_SEPARATOR, 0, NULL);
-        menu_item(h, BLOOP_M_DETAIL, L"Show diagnostics", 1, (state & 8) != 0);
-    } else {
-        menu_item(h, BLOOP_M_ABOUT, L"About Bloop", 1, 0);
-        menu_item(h, BLOOP_M_HOME, L"github.com/nathwn12", 1, 0);
-    }
-    POINT pt;
-    POINT org = {0, 0};
-    RECT cr;
-    if (!GetCursorPos(&pt)) pt = (POINT){0, 0};
-    UINT dpi = GetDpiForWindow(owner);
-    if (!dpi) dpi = 96;
-    int bar_h = MulDiv(72, (int)dpi, 96), menu_w = MulDiv(224, (int)dpi, 96);
-    if (GetClientRect(owner, &cr) && ClientToScreen(owner, &org)) pt.y = org.y + bar_h;
-    else { RECT wr; if (GetWindowRect(owner, &wr)) { pt.x = wr.left + 12; pt.y = wr.top + MulDiv(96, (int)dpi, 96); } }
-    MONITORINFO mi;
-    memset(&mi, 0, sizeof(mi));
-    mi.cbSize = sizeof(mi);
-    if (GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi)) {
-        if (pt.x + menu_w > mi.rcWork.right) pt.x = mi.rcWork.right - menu_w - 4;
-        if (pt.x < mi.rcWork.left) pt.x = mi.rcWork.left;
-        if (pt.y + MulDiv(220, (int)dpi, 96) > mi.rcWork.bottom && org.y > 0) pt.y = org.y + 4;
-    }
-    int cmd = (int)TrackPopupMenuEx(h, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_NONOTIFY,
-                                    pt.x, pt.y, owner, NULL);
-    DestroyMenu(h);
-    return cmd;
-}
 
 extern uint64_t bloop_window(void);
 
 static const wchar_t *about_text(void) {
-    return L"Bloop " BLOOP_VERSION_W L" \u00B7 Continuous replay, recording and screenshots\n\n"
-        L"Created by:\t@nathwn12\n"
-        L"GitHub:\tgithub.com/nathwn12\n"
-        L"License:\tMIT License \u00B7 \u00A9 2026 nathwn12\n\n"
-        L"Blood:\t\u00A9 2026 Anomaly \u00B7 MIT License\n"
-        L"Cinzel:\tSIL Open Font License 1.1\n"
-        L"FFmpeg:\tLGPL v3+";
+    return L"Bloop " BLOOP_VERSION_W L"\n"
+        L"Continuous replay, recording and screenshots\n\n"
+        L"Developed by @nathwn12  \u00B7  github.com/nathwn12\n"
+        L"MIT License  \u00B7  \u00A9 2026 nathwn12\n\n"
+        L"Blood (MIT)  \u00B7  Cinzel (SIL OFL 1.1)\n"
+        L"FFmpeg shared libraries (LGPL v3+)";
 }
 
 int bloop_about(void) {

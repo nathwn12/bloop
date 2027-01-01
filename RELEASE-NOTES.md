@@ -6,7 +6,7 @@ Bloop is a tray recorder with continuous replay, manual recording, and screensho
 
 ## Highlights
 
-- **Native chrome and dark About panel**: removes the default Win32 caption and replaces it with an integrated 36 px brand row (Bloop icon, Cinzel Bold wordmark, clickable `v0.1.0` version pill, native caption buttons) plus a flat 30 px File / Action / View / Help menubar, dark DWM/Mica, native drag/resize, window title `Bloop 0.1.0`, and a custom dark About panel crediting nathwn12, Blood, Cinzel and FFmpeg.
+- **Native top bar**: removes the default Win32 caption and replaces it with a single 36 px brand row (Bloop icon, Cinzel Bold wordmark, clickable `v0.1.0` version pill, native caption buttons), dark DWM/Mica, native drag/resize, window title `Bloop 0.1.0`, and a simple dark About dialog crediting nathwn12, Blood, Cinzel and FFmpeg. Bloop retains its own compact, non-stretched buttons and has no File/Action/View/Help menubar.
 - **Continuous replay + Record / Clip / Screenshot** from the tray or configurable hotkeys (`Ctrl+F9` Screenshot, `Ctrl+F10` Record, `Ctrl+F12` Clip). Quit Bloop from the tray before installing, updating, or uninstalling.
 - **Hardware video encoding**: enumerates all physical DXGI adapters (discrete GPUs, APUs, integrated graphics; software adapters excluded), ranks capability, and binds a specific GPU to AV1 -> HEVC -> H.264 via AMD AMF, NVIDIA NVENC, or Intel QSV. RDNA4 preset/VBR tuning and aspect-ratio-preserving resolution presets.
 - **MP4 only**: hybrid-fragmented MP4 where supported, fragmented MP4 fallback. MKV has been removed.
@@ -56,8 +56,8 @@ Settings file: `bloop-settings.json` in the shared data directory (legacy `setti
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `bloop.exe` (portable) | 128101888 | `0dcea3f21d30f09f397184fd2b9c65f2074a9ed296137d00a43243234b4caf74` |
-| `bloop-setup.exe` (installer) | 49536042 | `ee4d415959b8f85cff7f3af0f8e261c64a620a90f704b8989383b4e6793cb1c6` |
+| `bloop.exe` (portable) | 128109568 | `2cc3d8aea4442f84ddd20a3ccf54168d4e7e86204d34f42f53e9763ea1b2b7dd` |
+| `bloop-setup.exe` (installer) | 49536702 | `32c9faa0cd0480f00465d768f6cb3dc7c0bc2f7ca4b821b55f74300925e76119` |
 
 Both files are on the Desktop and match the values verified in the final test pass.
 

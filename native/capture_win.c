@@ -6,6 +6,7 @@
 #include <d3d11.h>
 #include <string.h>
 #include <stdio.h>
+#include <wchar.h>
 
 typedef struct BloopCapMeta {
     unsigned int width;
@@ -23,6 +24,102 @@ typedef struct BloopCapMeta {
 static IDXGIFactory1 *g_factory = NULL;
 static IDXGIAdapter1 *g_adapter = NULL;
 static IDXGIOutput *g_output = NULL;
+
+#define BLOOP_CAP_MAX_ADAPTERS 8
+#define BLOOP_CAP_MAX_OUTPUTS 16
+
+typedef struct BloopCapAdapterInfo {
+    unsigned int vendor_id;
+    unsigned int device_id;
+    unsigned int flags;
+    unsigned int outputs;
+    char name[256];
+} BloopCapAdapterInfo;
+
+static BloopCapAdapterInfo g_adapters[BLOOP_CAP_MAX_ADAPTERS];
+static int g_adapter_count = -1;
+
+// Enumerate once on first query. Uses a temporary factory so the active capture
+// device tree is never disturbed; cached results survive capture open/close.
+static void ensure_adapters(void) {
+    if (g_adapter_count >= 0) return;
+    g_adapter_count = 0;
+    IDXGIFactory1 *fac = NULL;
+    if (FAILED(CreateDXGIFactory1(&IID_IDXGIFactory1, (void **)&fac)) || !fac) return;
+    for (UINT idx = 0; idx < BLOOP_CAP_MAX_ADAPTERS; idx++) {
+        IDXGIAdapter1 *ad = NULL;
+        if (FAILED(fac->lpVtbl->EnumAdapters1(fac, idx, &ad)) || !ad) break;
+        DXGI_ADAPTER_DESC1 desc;
+        memset(&desc, 0, sizeof(desc));
+        if (SUCCEEDED(ad->lpVtbl->GetDesc1(ad, &desc))) {
+            BloopCapAdapterInfo *info = &g_adapters[g_adapter_count];
+            info->vendor_id = desc.VendorId;
+            info->device_id = desc.DeviceId;
+            info->flags = desc.Flags;
+            info->outputs = 0;
+            info->name[0] = '\0';
+            size_t wlen = wcslen(desc.Description);
+            int nb = WideCharToMultiByte(CP_UTF8, 0, desc.Description, (int)wlen,
+                                         info->name, (int)(sizeof(info->name) - 1), NULL, NULL);
+            if (nb < 0) nb = 0;
+            info->name[nb] = '\0';
+            for (UINT o = 0; o < BLOOP_CAP_MAX_OUTPUTS; o++) {
+                IDXGIOutput *out = NULL;
+                if (FAILED(ad->lpVtbl->EnumOutputs(ad, o, &out)) || !out) break;
+                DXGI_OUTPUT_DESC od;
+                memset(&od, 0, sizeof(od));
+                if (SUCCEEDED(out->lpVtbl->GetDesc(out, &od)) && od.AttachedToDesktop) {
+                    info->outputs++;
+                }
+                out->lpVtbl->Release(out);
+            }
+            g_adapter_count++;
+        }
+        ad->lpVtbl->Release(ad);
+    }
+    fac->lpVtbl->Release(fac);
+}
+
+static const BloopCapAdapterInfo *adapter_at(int index) {
+    ensure_adapters();
+    if (index < 0 || index >= g_adapter_count) return NULL;
+    return &g_adapters[index];
+}
+
+int bloop_cap_adapter_count(void) {
+    ensure_adapters();
+    return g_adapter_count;
+}
+
+int bloop_cap_adapter_vendor(int index) {
+    const BloopCapAdapterInfo *info = adapter_at(index);
+    return info ? (int)info->vendor_id : -1;
+}
+
+int bloop_cap_adapter_device(int index) {
+    const BloopCapAdapterInfo *info = adapter_at(index);
+    return info ? (int)info->device_id : -1;
+}
+
+int bloop_cap_adapter_flags(int index) {
+    const BloopCapAdapterInfo *info = adapter_at(index);
+    return info ? (int)info->flags : -1;
+}
+
+int bloop_cap_adapter_name(int index, unsigned char *buf, size_t cap) {
+    const BloopCapAdapterInfo *info = adapter_at(index);
+    if (!info || !buf || cap == 0) return -1;
+    size_t n = strlen(info->name);
+    if (n >= cap) n = cap - 1;
+    memcpy(buf, info->name, n);
+    buf[n] = '\0';
+    return (int)n;
+}
+
+int bloop_cap_adapter_outputs(int index) {
+    const BloopCapAdapterInfo *info = adapter_at(index);
+    return info ? (int)info->outputs : -1;
+}
 
 // Use the adapter already selected for duplication. No second device or startup scan.
 long long bloop_cap_adapter_id(void) {

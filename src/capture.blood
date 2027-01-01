@@ -2,6 +2,12 @@ namespace bloop.capture
 
 pub extern service BloopCap {
     fn bloop_cap_adapter_id() -> i64 = "bloop_cap_adapter_id"
+    fn bloop_cap_adapter_count() -> i32 = "bloop_cap_adapter_count"
+    fn bloop_cap_adapter_vendor(index: i32) -> i32 = "bloop_cap_adapter_vendor"
+    fn bloop_cap_adapter_device(index: i32) -> i32 = "bloop_cap_adapter_device"
+    fn bloop_cap_adapter_flags(index: i32) -> i32 = "bloop_cap_adapter_flags"
+    fn bloop_cap_adapter_name(index: i32, mut buf: [u8]) -> i32 = "bloop_cap_adapter_name"
+    fn bloop_cap_adapter_outputs(index: i32) -> i32 = "bloop_cap_adapter_outputs"
     fn bloop_cap_open(monitor: i32) -> i32 = "bloop_cap_open"
     fn bloop_cap_close() -> i32 = "bloop_cap_close"
     fn bloop_cap_next(timeout_ms: i32, mut out: [u8], mut meta: CapMeta) -> i32 = "bloop_cap_next"
@@ -19,6 +25,43 @@ pub extern service BloopCap {
     fn bloop_cap_monitor_name(mut buf: [u8]) -> i32 = "bloop_cap_monitor_name"
     fn bloop_cap_overlay_start() -> i32 = "bloop_cap_overlay_start"
     fn bloop_cap_overlay_stop() -> i32 = "bloop_cap_overlay_stop"
+}
+
+pub struct AdapterInfo {
+    pub vendor: u64 = 0u64
+    pub device: u64 = 0u64
+    pub flags: u32 = 0u32
+    pub outputs: u32 = 0u32
+    pub name: str = ""
+}
+
+pub fn read_adapter(index: i32) -> (AdapterInfo, bool) needs { BloopCap } {
+    let vendor = BloopCap.bloop_cap_adapter_vendor(index)
+    if vendor < 0 { return (AdapterInfo {}, false) }
+    let device = BloopCap.bloop_cap_adapter_device(index)
+    let flags = BloopCap.bloop_cap_adapter_flags(index)
+    let outputs = BloopCap.bloop_cap_adapter_outputs(index)
+    let buf: Vec<u8> = Vec.filled<u8>(256u64, 0u8)
+    let n = BloopCap.bloop_cap_adapter_name(index, mut buf.slice_mut(0u64, buf.len()))
+    let name = if n > 0 { bloop.settings.str_of(buf, n) } else { "" }
+    let info = AdapterInfo {
+        vendor: vendor.to_i64().to_u64(),
+        device: device.to_i64().to_u64(),
+        flags: (if flags > 0 { flags } else { 0 }).to_i64().to_u32(),
+        outputs: (if outputs > 0 { outputs } else { 0 }).to_i64().to_u32(),
+        name: name.clone(),
+    }
+    (info, true)
+}
+
+pub fn enumerate_adapters() -> Vec<AdapterInfo> needs { BloopCap } {
+    let out = Vec.new<AdapterInfo>()
+    let count = BloopCap.bloop_cap_adapter_count()
+    for i in 0i32..count {
+        let (info, ok) = read_adapter(i)
+        if ok { out.push(move info) }
+    }
+    out
 }
 
 @repr(C) @derive(Copy)

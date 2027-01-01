@@ -153,6 +153,363 @@ pub fn effective_preset(preset: u64, w: u64, h: u64, fps: u64, backend: bloop.en
     1u64
 }
 
+// ---- Pure GPU classification and encoder adapter ranking ----
+// These functions take AdapterInfo values only: no FFI, deterministic in tests.
+// They describe adapter capability, not verified FFmpeg encoder-to-device binding.
+
+pub const VENDOR_AMD: u64 = 0x1002u64
+pub const VENDOR_NVIDIA: u64 = 0x10DEu64
+pub const VENDOR_INTEL: u64 = 0x8086u64
+pub const VENDOR_MICROSOFT: u64 = 0x1414u64
+pub const DXGI_ADAPTER_FLAG_REMOTE: u32 = 1u32
+pub const DXGI_ADAPTER_FLAG_SOFTWARE: u32 = 2u32
+
+@derive(Copy, Eq)
+pub enum GpuClass {
+    AmdDgpu
+    AmdApu
+    NvidiaDgpu
+    IntelArcDgpu
+    IntelIgpu
+    Software
+    Unknown
+}
+
+fn upper_ascii(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for c in s.chars() {
+        let code = c.to_i64()
+        let adj = if code >= 97i64 && code <= 122i64 { code - 32i64 } else { code }
+        out.push_byte((adj & 255i64).to_u8())
+    }
+    let t = try out.to_str()
+    let .Some(r) = t.ok() else { return "" }
+    r
+}
+
+fn in_range(v: u64, lo: u64, hi: u64) -> bool {
+    v >= lo && v <= hi
+}
+
+pub fn is_software_adapter(flags: u32, vendor: u64, name: str) -> bool {
+    if (flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0u32 { return true }
+    if vendor == VENDOR_MICROSOFT { return true }
+    let up = upper_ascii(name)
+    up.contains("BASIC RENDER") || up.contains("MICROSOFT BASIC") || up.contains("WARP") ||
+    up.contains("SWIFTSHADER") || up.contains("SOFTWARE ADAPTER") || up.contains("SOFTWARE RENDER")
+}
+
+pub fn is_physical_adapter(a: bloop.capture.AdapterInfo) -> bool {
+    if a.vendor == 0u64 { return false }
+    if (a.flags & DXGI_ADAPTER_FLAG_REMOTE) != 0u32 { return false }
+    !is_software_adapter(a.flags, a.vendor, a.name.clone())
+}
+
+// Raven / Picasso / Renoir / Cezanne / Barcelo / Lucienne / Van Gogh /
+// Rembrandt / Phoenix / Hawk Point / Strix / Strix Halo / Krackan / Mendocino.
+pub fn is_amd_apu_id(device: u64) -> bool {
+    let d = device & 0xffffu64
+    if in_range(d, 0x15D8u64, 0x15DDu64) { return true }
+    if d == 0x15E7u64 { return true }
+    if in_range(d, 0x1636u64, 0x1638u64) { return true }
+    if in_range(d, 0x163Fu64, 0x164Fu64) { return true }
+    if d == 0x1506u64 || d == 0x1681u64 { return true }
+    if in_range(d, 0x15BFu64, 0x15C8u64) { return true }
+    if in_range(d, 0x1900u64, 0x1902u64) { return true }
+    if in_range(d, 0x150Eu64, 0x1510u64) { return true }
+    if in_range(d, 0x1586u64, 0x1591u64) { return true }
+    if d == 0x15D0u64 || d == 0x1114u64 { return true }
+    false
+}
+
+// Navi 10/12/14/21/22/23/24/31/32/33/44/48, Vega 10/20, Instinct.
+pub fn is_amd_dgpu_id(device: u64) -> bool {
+    let d = device & 0xffffu64
+    in_range(d, 0x7440u64, 0x75BFu64) || in_range(d, 0x7300u64, 0x743Fu64) ||
+    in_range(d, 0x6860u64, 0x687Fu64) || in_range(d, 0x66A0u64, 0x66AFu64) ||
+    in_range(d, 0x738Cu64, 0x740Fu64)
+}
+
+fn amd_apu_name_up(up: str) -> bool {
+    up.contains("780M") || up.contains("760M") || up.contains("740M") ||
+    up.contains("880M") || up.contains("890M") || up.contains("860M") ||
+    up.contains("840M") || up.contains("820M") || up.contains("680M") ||
+    up.contains("660M") || up.contains("610M") || up.contains("8050S") ||
+    up.contains("8060S") || up.contains("8040S") ||
+    up.contains("RAVEN") || up.contains("PICASSO") || up.contains("RENOIR") ||
+    up.contains("CEZANNE") || up.contains("BARCELO") || up.contains("LUCIENNE") ||
+    up.contains("REMBRANDT") || up.contains("PHOENIX") || up.contains("HAWK POINT") ||
+    up.contains("STRIX") || up.contains("KRACKAN") || up.contains("MENDOCINO") ||
+    up.contains("VAN GOGH") || up.contains("AMD RADEON(TM) GRAPHICS") ||
+    up.contains("AMD RADEON GRAPHICS")
+}
+
+fn amd_dgpu_name_up(up: str) -> bool {
+    up.contains("RX 9") || up.contains("RX 7") || up.contains("RX 6") ||
+    up.contains("RX 5") || up.contains("RADEON PRO") || up.contains("INSTINCT") ||
+    up.contains("NAVI") || up.contains("VEGA 56") || up.contains("VEGA 64") ||
+    up.contains("RADEON VII")
+}
+
+// RDNA generation rank: 4 = RDNA4, 3 = RDNA3/3.5, 2 = RDNA2, 1 = RDNA1, 0 = GCN/older.
+pub fn amd_rdna_gen(device: u64, name: str) -> i32 {
+    let d = device & 0xffffu64
+    if in_range(d, 0x7550u64, 0x75BFu64) { return 4 }
+    if in_range(d, 0x7440u64, 0x749Fu64) { return 3 }
+    if in_range(d, 0x73A0u64, 0x743Fu64) || d == 0x1681u64 || d == 0x163Fu64 || d == 0x1506u64 { return 2 }
+    if in_range(d, 0x7300u64, 0x739Fu64) { return 1 }
+    if is_amd_apu_id(d) {
+        if in_range(d, 0x150Eu64, 0x1591u64) || d == 0x15D0u64 || d == 0x1114u64 || in_range(d, 0x1900u64, 0x1902u64) { return 3 }
+        if d == 0x1681u64 || d == 0x163Fu64 || d == 0x1506u64 { return 2 }
+        return 0
+    }
+    let up = upper_ascii(name)
+    if up.contains("RX 9070") || up.contains("RX 9060") || up.contains("RDNA 4") { return 4 }
+    if amd_dgpu_name_up(up.clone()) && (up.contains("RX 79") || up.contains("RX 78") || up.contains("RX 77") || up.contains("RX 76")) { return 3 }
+    if amd_apu_name_up(up.clone()) && (up.contains("780M") || up.contains("760M") || up.contains("740M") || up.contains("880M") || up.contains("890M") || up.contains("860M") || up.contains("840M") || up.contains("820M") || up.contains("8050S") || up.contains("8060S") || up.contains("8040S")) { return 3 }
+    if amd_dgpu_name_up(up.clone()) && (up.contains("RX 69") || up.contains("RX 68") || up.contains("RX 67") || up.contains("RX 66") || up.contains("RX 65") || up.contains("RX 64")) { return 2 }
+    if amd_apu_name_up(up.clone()) && (up.contains("680M") || up.contains("660M") || up.contains("610M")) { return 2 }
+    if amd_dgpu_name_up(up.clone()) && (up.contains("RX 57") || up.contains("RX 56") || up.contains("RX 55")) { return 1 }
+    0
+}
+
+// NVIDIA generation rank: 5 = Blackwell, 4 = Ada, 3 = Ampere, 2 = Turing, 1 = older.
+pub fn nvidia_gen(device: u64, name: str) -> i32 {
+    let d = device & 0xffffu64
+    let up = upper_ascii(name)
+    if in_range(d, 0x2B00u64, 0x2FFFu64) || in_range(d, 0x3400u64, 0x34FFu64) || up.contains("RTX 50") || up.contains("BLACKWELL") { return 5 }
+    if in_range(d, 0x2680u64, 0x2AFFu64) || up.contains("RTX 40") || up.contains("ADA") { return 4 }
+    if in_range(d, 0x2200u64, 0x267Fu64) || up.contains("RTX 30") || up.contains("AMPERE") { return 3 }
+    if in_range(d, 0x1E00u64, 0x21FFu64) || up.contains("RTX 20") || up.contains("GTX 16") || up.contains("TURING") { return 2 }
+    1
+}
+
+// Arc A-series (Alchemist DG2) and B-series (Battlemage BMG-G21) discrete IDs.
+pub fn is_intel_arc_dgpu_id(device: u64) -> bool {
+    let d = device & 0xffffu64
+    in_range(d, 0x5690u64, 0x56BFu64) || d == 0xE202u64 || in_range(d, 0xE20Bu64, 0xE216u64)
+}
+
+// Intel generation rank: 5 = Xe3, 4 = Xe2/Lunar/Arrow/Battlemage,
+// 3 = Xe-LPG Meteor, 2 = Alchemist/Iris Xe, 1 = older UHD.
+pub fn intel_gen(device: u64, name: str) -> i32 {
+    let d = device & 0xffffu64
+    let up = upper_ascii(name)
+    if in_range(d, 0xB080u64, 0xB08Fu64) || up.contains("XE3") || up.contains("PANTHER LAKE") { return 5 }
+    if d == 0xE202u64 || in_range(d, 0xE20Bu64, 0xE216u64) || in_range(d, 0xA780u64, 0xA7AFu64) ||
+        up.contains("BATTLEMAGE") || up.contains("XE2") || up.contains("LUNAR LAKE") || up.contains("ARROW LAKE") { return 4 }
+    if in_range(d, 0x7D40u64, 0x7DFFu64) || up.contains("METEOR LAKE") || up.contains("XE-LPG") { return 3 }
+    if in_range(d, 0x5690u64, 0x56BFu64) || in_range(d, 0x9A40u64, 0x9AFFu64) ||
+        in_range(d, 0x4680u64, 0x46FFu64) || up.contains("ALCHEMIST") || up.contains("IRIS XE") { return 2 }
+    1
+}
+
+fn is_intel_arc_dgpu_name_up(up: str) -> bool {
+    up.contains("ARC A") || up.contains("ARC B") || up.contains("ARC PRO") ||
+    up.contains("ALCHEMIST") || up.contains("BATTLEMAGE") ||
+    up.contains("A770") || up.contains("A750") || up.contains("A580") ||
+    up.contains("A380") || up.contains("A310") || up.contains("B580") || up.contains("B570")
+}
+
+pub fn gpu_class(vendor: u64, device: u64, flags: u32, name: str) -> GpuClass {
+    if is_software_adapter(flags, vendor, name.clone()) { return .Software }
+    if (flags & DXGI_ADAPTER_FLAG_REMOTE) != 0u32 { return .Unknown }
+    if vendor == VENDOR_AMD {
+        if is_amd_apu_id(device) { return .AmdApu }
+        if is_amd_dgpu_id(device) { return .AmdDgpu }
+        let up = upper_ascii(name)
+        if amd_apu_name_up(up.clone()) && !amd_dgpu_name_up(up.clone()) { return .AmdApu }
+        if amd_dgpu_name_up(up.clone()) || up.contains("RADEON") || up.contains("AMD") || up.contains("ATI") { return .AmdDgpu }
+        return .Unknown
+    }
+    if vendor == VENDOR_NVIDIA { return .NvidiaDgpu }
+    if vendor == VENDOR_INTEL {
+        if is_intel_arc_dgpu_id(device) { return .IntelArcDgpu }
+        let up = upper_ascii(name)
+        if is_intel_arc_dgpu_name_up(up) { return .IntelArcDgpu }
+        return .IntelIgpu
+    }
+    .Unknown
+}
+
+pub fn classify_adapter(a: bloop.capture.AdapterInfo) -> GpuClass {
+    gpu_class(a.vendor, a.device, a.flags, a.name.clone())
+}
+
+pub fn gpu_class_name(c: GpuClass) -> str {
+    match c {
+        .AmdDgpu => "AMD dGPU"
+        .AmdApu => "AMD APU"
+        .NvidiaDgpu => "NVIDIA dGPU"
+        .IntelArcDgpu => "Intel Arc dGPU"
+        .IntelIgpu => "Intel iGPU"
+        .Software => "Software"
+        .Unknown => "Unknown"
+    }
+}
+
+pub fn class_rank(c: GpuClass) -> i32 {
+    match c {
+        .AmdDgpu => 6
+        .NvidiaDgpu => 6
+        .IntelArcDgpu => 5
+        .AmdApu => 3
+        .IntelIgpu => 2
+        .Unknown => 1
+        .Software => 0
+    }
+}
+
+pub fn gpu_generation(a: bloop.capture.AdapterInfo) -> i32 {
+    let c = classify_adapter(a)
+    match c {
+        .AmdDgpu => amd_rdna_gen(a.device, a.name.clone())
+        .AmdApu => amd_rdna_gen(a.device, a.name.clone())
+        .NvidiaDgpu => nvidia_gen(a.device, a.name.clone())
+        .IntelArcDgpu => intel_gen(a.device, a.name.clone())
+        .IntelIgpu => intel_gen(a.device, a.name.clone())
+        .Software => 0
+        .Unknown => 0
+    }
+}
+
+// Higher is better for encoding. -1 means excluded (software, remote, or unusable).
+pub fn adapter_encode_score(a: bloop.capture.AdapterInfo) -> i32 {
+    if !is_physical_adapter(a) { return -1 }
+    let c = classify_adapter(a)
+    let outputs = if a.outputs > 0u32 { 10 } else { 0 }
+    class_rank(c) * 1000 + gpu_generation(a) * 100 + outputs + 5
+}
+
+// Capability hint only; actual encoder availability must still be probed with
+// bloop.encode.ff_encoder_exists and enc_open (pending encoder-to-adapter binding).
+pub fn preferred_backend_for_adapter(a: bloop.capture.AdapterInfo) -> bloop.encode.Backend {
+    match classify_adapter(a) {
+        .AmdDgpu => .Av1Amf
+        .AmdApu => .Av1Amf
+        .NvidiaDgpu => .Av1Nvenc
+        .IntelArcDgpu => .Av1Qsv
+        .IntelIgpu => .Av1Qsv
+        .Software => .Av1Amf
+        .Unknown => .Av1Amf
+    }
+}
+
+// Stable descending order by score; software and remote adapters are excluded.
+pub fn rank_adapters_for_encode(adapters: [bloop.capture.AdapterInfo]) -> Vec<bloop.capture.AdapterInfo> {
+    let eligible = Vec.new<bloop.capture.AdapterInfo>()
+    for a in adapters {
+        if adapter_encode_score(a) >= 0 { eligible.push(move a.clone()) }
+    }
+    let n = eligible.len()
+    let used = Vec.filled<bool>(n, false)
+    let ranked = Vec.new<bloop.capture.AdapterInfo>()
+    for _slot in 0u64..n {
+        let best: i64 = -1
+        let best_score: i32 = -1
+        for i in 0u64..n {
+            if used[i] { continue }
+            let sc = adapter_encode_score(eligible[i])
+            if best < 0 || sc > best_score {
+                best = i.to_i64()
+                best_score = sc
+            }
+        }
+        if best < 0 { break }
+        used[best.to_u64()] = true
+        let item = eligible[best.to_u64()].clone()
+        ranked.push(move item)
+    }
+    ranked
+}
+
+pub fn best_encoder_adapter(adapters: [bloop.capture.AdapterInfo]) -> Option<bloop.capture.AdapterInfo> {
+    let ranked = rank_adapters_for_encode(adapters)
+    if ranked.len() == 0u64 { return .None }
+    let first = ranked[0u64].clone()
+    .Some(first)
+}
+
+// Index into the original adapters slice, or -1 when no physical adapter exists.
+pub fn best_encoder_index(adapters: [bloop.capture.AdapterInfo]) -> i64 {
+    let n = adapters.len()
+    let best: i64 = -1
+    let best_score: i32 = -1
+    for i in 0u64..n {
+        let sc = adapter_encode_score(adapters[i])
+        if sc < 0 { continue }
+        if best < 0 || sc > best_score {
+            best = i.to_i64()
+            best_score = sc
+        }
+    }
+    best
+}
+
+// Stable descending indices of physical adapters, best encoder first.
+pub fn rank_adapter_indices(adapters: [bloop.capture.AdapterInfo]) -> Vec<u64> {
+    let n = adapters.len()
+    let used = Vec.filled<bool>(n, false)
+    let order = Vec.new<u64>()
+    for _slot in 0u64..n {
+        let best: i64 = -1
+        let best_score: i32 = -1
+        for i in 0u64..n {
+            if used[i] { continue }
+            let sc = adapter_encode_score(adapters[i])
+            if sc < 0 { continue }
+            if best < 0 || sc > best_score {
+                best = i.to_i64()
+                best_score = sc
+            }
+        }
+        if best < 0 { break }
+        used[best.to_u64()] = true
+        order.push(best.to_u64())
+    }
+    order
+}
+
+// AV1 -> HEVC -> H.264 order per vendor family. Actual hardware capability
+// must still be confirmed by avcodec_open2 in bloop_enc_open.
+pub fn encode_backends_for_class(c: GpuClass) -> Vec<bloop.encode.Backend> {
+    let out = Vec.new<bloop.encode.Backend>()
+    match c {
+        .AmdDgpu => { out.push(.Av1Amf); out.push(.HevcAmf); out.push(.H264Amf) }
+        .AmdApu => { out.push(.Av1Amf); out.push(.HevcAmf); out.push(.H264Amf) }
+        .NvidiaDgpu => { out.push(.Av1Nvenc); out.push(.HevcNvenc); out.push(.H264Nvenc) }
+        .IntelArcDgpu => { out.push(.Av1Qsv); out.push(.HevcQsv); out.push(.H264Qsv) }
+        .IntelIgpu => { out.push(.Av1Qsv); out.push(.HevcQsv); out.push(.H264Qsv) }
+        .Software => {}
+        .Unknown => {}
+    }
+    out
+}
+
+@derive(Copy, Eq)
+pub struct EncodeCandidate {
+    pub dxgi_index: i32 = -1
+    pub backend: bloop.encode.Backend = .Av1Amf
+    pub adapter_id: u64 = 0u64
+    pub class: GpuClass = .Unknown
+}
+
+// Capability-ranked probe list: best physical adapter first, then its
+// AV1/HEVC/H.264 backends in order. Software and remote adapters are excluded.
+pub fn encoder_candidates(adapters: [bloop.capture.AdapterInfo]) -> Vec<EncodeCandidate> {
+    let out = Vec.new<EncodeCandidate>()
+    let order = rank_adapter_indices(adapters)
+    for idx in order {
+        let a = adapters[idx]
+        let c = classify_adapter(a)
+        let id = (a.vendor << 16u64) | (a.device & 65535u64)
+        for b in encode_backends_for_class(c) {
+            out.push(EncodeCandidate { dxgi_index: idx.to_i32(), backend: b, adapter_id: id, class: c })
+        }
+    }
+    out
+}
+
 pub fn auto_ring_cap_mib(total_mib: u64, avail_mib: u64) -> u64 {
     let cap = total_mib / 16u64
     if cap < 256u64 { cap = 256u64 }
@@ -211,6 +568,134 @@ test "vendor order and audio budgets" {
     assert clip_secs_for(set, 3440u64, 1440u64, .H264Amf) == 6u64
     set.game_mode = true
     assert planned_audio_bps(set) == 512000u64
+}
+
+fn gpu_adapter(vendor: u64, device: u64, flags: u32, outputs: u32, name: str) -> bloop.capture.AdapterInfo {
+    bloop.capture.AdapterInfo { vendor: vendor, device: device, flags: flags, outputs: outputs, name: name.clone() }
+}
+
+test "AMD RDNA dGPU generations and APU families" {
+    let navi48 = gpu_adapter(VENDOR_AMD, 0x7550u64, 0u32, 0u32, "AMD Radeon RX 9070 XT")
+    assert classify_adapter(navi48) is .AmdDgpu
+    assert gpu_generation(navi48) == 4
+    let navi44 = gpu_adapter(VENDOR_AMD, 0x7590u64, 0u32, 0u32, "AMD Radeon RX 9060 XT")
+    assert classify_adapter(navi44) is .AmdDgpu && gpu_generation(navi44) == 4
+    let navi31 = gpu_adapter(VENDOR_AMD, 0x744Cu64, 0u32, 1u32, "AMD Radeon RX 7900 XTX")
+    assert classify_adapter(navi31) is .AmdDgpu && gpu_generation(navi31) == 3
+    let navi22 = gpu_adapter(VENDOR_AMD, 0x73DFu64, 0u32, 1u32, "AMD Radeon RX 6750 XT")
+    assert classify_adapter(navi22) is .AmdDgpu && gpu_generation(navi22) == 2
+    let navi10 = gpu_adapter(VENDOR_AMD, 0x731Fu64, 0u32, 1u32, "AMD Radeon RX 5700 XT")
+    assert classify_adapter(navi10) is .AmdDgpu && gpu_generation(navi10) == 1
+    let apus: Vec<u64> = [0x15DDu64, 0x1638u64, 0x1636u64, 0x1681u64, 0x164Fu64, 0x1900u64, 0x150Eu64, 0x1586u64, 0x1114u64, 0x1506u64, 0x164Eu64]
+    for id in apus {
+        assert is_amd_apu_id(id)
+        assert classify_adapter(gpu_adapter(VENDOR_AMD, id, 0u32, 1u32, "AMD Radeon Graphics")) is .AmdApu
+    }
+    let raven = gpu_adapter(VENDOR_AMD, 0x15DDu64, 0u32, 1u32, "AMD Radeon(TM) Vega 8 Graphics")
+    assert gpu_generation(raven) == 0
+    let strix = gpu_adapter(VENDOR_AMD, 0x150Eu64, 0u32, 1u32, "AMD Radeon 890M")
+    assert gpu_generation(strix) == 3
+    let rembrandt = gpu_adapter(VENDOR_AMD, 0x1681u64, 0u32, 1u32, "AMD Radeon 680M")
+    assert gpu_generation(rembrandt) == 2
+    let generic_apu = gpu_adapter(VENDOR_AMD, 0x0000u64, 0u32, 1u32, "AMD Radeon(TM) Graphics")
+    assert classify_adapter(generic_apu) is .AmdApu
+    let by_name = gpu_adapter(VENDOR_AMD, 0x0000u64, 0u32, 1u32, "AMD Radeon RX 7800 XT")
+    assert classify_adapter(by_name) is .AmdDgpu && gpu_generation(by_name) == 3
+}
+
+test "NVIDIA Optimus picks discrete GPU over Intel iGPU" {
+    let igpu = gpu_adapter(VENDOR_INTEL, 0xA7A0u64, 0u32, 1u32, "Intel(R) Graphics")
+    let dgpu = gpu_adapter(VENDOR_NVIDIA, 0x2684u64, 0u32, 0u32, "NVIDIA GeForce RTX 4070 Laptop GPU")
+    assert classify_adapter(igpu) is .IntelIgpu
+    assert classify_adapter(dgpu) is .NvidiaDgpu
+    assert gpu_generation(dgpu) == 4
+    assert best_encoder_index([igpu.clone(), dgpu.clone()]) == 1
+    let best = best_encoder_adapter([igpu.clone(), dgpu.clone()])
+    let .Some(winner) = best else { assert false; return }
+    assert winner.vendor == VENDOR_NVIDIA
+    let blackwell = gpu_adapter(VENDOR_NVIDIA, 0x2B00u64, 0u32, 0u32, "NVIDIA GeForce RTX 5090")
+    assert gpu_generation(blackwell) == 5
+    assert preferred_backend_for_adapter(dgpu) == .Av1Nvenc
+}
+
+test "Intel Arc discrete ranked above integrated Xe and Meteor" {
+    let arc_a = gpu_adapter(VENDOR_INTEL, 0x56A0u64, 0u32, 1u32, "Intel(R) Arc(TM) A770 Graphics")
+    let arc_b = gpu_adapter(VENDOR_INTEL, 0xE20Bu64, 0u32, 1u32, "Intel(R) Arc(TM) B580 Graphics")
+    let meteor = gpu_adapter(VENDOR_INTEL, 0x7D55u64, 0u32, 1u32, "Intel(R) Arc(TM) Graphics")
+    let lunar = gpu_adapter(VENDOR_INTEL, 0xA7A0u64, 0u32, 1u32, "Intel(R) Arc(TM) 140V GPU (16GB)")
+    let iris = gpu_adapter(VENDOR_INTEL, 0x4680u64, 0u32, 1u32, "Intel(R) Iris(R) Xe Graphics")
+    assert classify_adapter(arc_a) is .IntelArcDgpu
+    assert classify_adapter(arc_b) is .IntelArcDgpu
+    assert classify_adapter(meteor) is .IntelIgpu
+    assert classify_adapter(lunar) is .IntelIgpu
+    assert classify_adapter(iris) is .IntelIgpu
+    assert gpu_generation(arc_b) == 4 && gpu_generation(arc_a) == 2
+    assert gpu_generation(lunar) == 4 && gpu_generation(meteor) == 3
+    assert best_encoder_index([iris.clone(), meteor.clone(), lunar.clone(), arc_a.clone(), arc_b.clone()]) == 4
+    assert preferred_backend_for_adapter(arc_a) == .Av1Qsv
+}
+
+test "software adapters excluded and fallback ordering" {
+    let warp = gpu_adapter(VENDOR_MICROSOFT, 0x008Cu64, DXGI_ADAPTER_FLAG_SOFTWARE, 0u32, "Microsoft Basic Render Driver")
+    let nv_soft = gpu_adapter(VENDOR_NVIDIA, 0x2684u64, DXGI_ADAPTER_FLAG_SOFTWARE, 0u32, "NVIDIA GeForce RTX 4070")
+    let warp_name = gpu_adapter(VENDOR_AMD, 0x7550u64, 0u32, 0u32, "WARP Software Adapter")
+    assert classify_adapter(warp) is .Software
+    assert classify_adapter(nv_soft) is .Software
+    assert classify_adapter(warp_name) is .Software
+    assert rank_adapters_for_encode([warp.clone(), nv_soft.clone(), warp_name.clone()]).len() == 0u64
+    assert best_encoder_adapter([warp.clone(), nv_soft.clone(), warp_name.clone()]) is .None
+    assert best_encoder_index([warp.clone(), nv_soft.clone(), warp_name.clone()]) == -1
+    let apu = gpu_adapter(VENDOR_AMD, 0x164Fu64, 0u32, 1u32, "AMD Radeon 780M Graphics")
+    let iris = gpu_adapter(VENDOR_INTEL, 0x4680u64, 0u32, 1u32, "Intel(R) Iris(R) Xe Graphics")
+    let unknown = gpu_adapter(0x1234u64, 0x0001u64, 0u32, 0u32, "Virtual Adapter")
+    let ranked = rank_adapters_for_encode([warp.clone(), iris.clone(), apu.clone(), unknown.clone()])
+    assert ranked.len() == 3u64
+    assert ranked[0u64].vendor == VENDOR_AMD
+    assert ranked[1u64].vendor == VENDOR_INTEL
+    assert ranked[2u64].vendor == 0x1234u64
+    assert best_encoder_index([warp.clone(), iris.clone(), apu.clone(), unknown.clone()]) == 2
+    assert adapter_encode_score(apu) > adapter_encode_score(iris)
+    assert adapter_encode_score(iris) > adapter_encode_score(unknown)
+}
+
+test "remote and unnamed adapters never rank for encode" {
+    let remote = gpu_adapter(VENDOR_NVIDIA, 0x2204u64, DXGI_ADAPTER_FLAG_REMOTE, 1u32, "NVIDIA GeForce RTX 3090")
+    let empty = gpu_adapter(0u64, 0u64, 0u32, 0u32, "")
+    assert classify_adapter(remote) is .Unknown
+    assert rank_adapters_for_encode([remote.clone(), empty.clone()]).len() == 0u64
+    assert best_encoder_index([remote.clone(), empty.clone()]) == -1
+}
+
+test "hybrid candidate ordering prefers NVIDIA Ada dGPU over Intel iGPU" {
+    let igpu = gpu_adapter(VENDOR_INTEL, 0xA7A0u64, 0u32, 1u32, "Intel(R) Graphics")
+    let dgpu = gpu_adapter(VENDOR_NVIDIA, 0x2684u64, 0u32, 0u32, "NVIDIA GeForce RTX 4070 Laptop GPU")
+    let soft = gpu_adapter(VENDOR_MICROSOFT, 0x008Cu64, DXGI_ADAPTER_FLAG_SOFTWARE, 0u32, "Microsoft Basic Render Driver")
+    let list = [igpu.clone(), dgpu.clone(), soft.clone()]
+    let cands = encoder_candidates(list)
+    assert cands.len() == 6u64
+    assert cands[0u64].dxgi_index == 1 && cands[0u64].backend == .Av1Nvenc && cands[0u64].adapter_id == 0x10DE2684u64
+    assert cands[1u64].backend == .HevcNvenc && cands[2u64].backend == .H264Nvenc
+    assert cands[3u64].dxgi_index == 0 && cands[3u64].backend == .Av1Qsv
+}
+
+test "AMD Phoenix APU prefers av1_amf and excludes software" {
+    let apu = gpu_adapter(VENDOR_AMD, 0x164Fu64, 0u32, 1u32, "AMD Radeon 780M Graphics")
+    let soft = gpu_adapter(VENDOR_MICROSOFT, 0x008Cu64, DXGI_ADAPTER_FLAG_SOFTWARE, 0u32, "Microsoft Basic Render Driver")
+    let list = [apu.clone(), soft.clone()]
+    let cands = encoder_candidates(list)
+    assert cands.len() == 3u64
+    assert cands[0u64].dxgi_index == 0 && cands[0u64].backend == .Av1Amf && cands[0u64].adapter_id == 0x1002164Fu64
+    assert cands[1u64].backend == .HevcAmf && cands[2u64].backend == .H264Amf
+}
+
+test "candidate probe order ranks AMD discrete above APU" {
+    let apu = gpu_adapter(VENDOR_AMD, 0x164Fu64, 0u32, 1u32, "AMD Radeon 780M Graphics")
+    let dgpu = gpu_adapter(VENDOR_AMD, 0x7550u64, 0u32, 0u32, "AMD Radeon RX 9070 XT")
+    let list = [apu.clone(), dgpu.clone()]
+    let cands = encoder_candidates(list)
+    assert cands.len() == 6u64
+    assert cands[0u64].dxgi_index == 1 && cands[0u64].backend == .Av1Amf && cands[0u64].adapter_id == 0x10027550u64
+    assert cands[3u64].dxgi_index == 0 && cands[3u64].adapter_id == 0x1002164Fu64
 }
 
 test "auto bitrate 1440p av1" {
@@ -715,23 +1200,56 @@ pub fn start_session(mut p: Pipeline, exe_dir: str, set: bloop.settings.Settings
     p.nv12 = Vec.filled<u8>(vw * vh * 3u64 / 2u64, 0u8)
     let opened = false
     let last_rc: i32 = 0
-    p.adapter_id = bloop.capture.BloopCap.bloop_cap_adapter_id().to_u64()
     let tried = ""
-    for ci in 0u64..9u64 {
-        let b = backend_candidate(ci, p.adapter_id)
-        if !bloop.encode.ff_encoder_exists(b) { continue }
-        let br = effective_bitrate_for(set, vw, vh, b)
-        let pr = adapter_preset(p.adapter_id, set.preset, vw, vh, fps, b)
-        let cfg = bloop.encode.EncoderConfig { backend: b, width: p.video_w, height: p.video_h, fps: fps, gop_frames: p.gop, bitrate_bps: br, preset: pr, tune_vbr: p.adapter_id == 0x10027550u64 && set.preset == 3u64 && set.bitrate_bps == 0u64 && vw * vh * fps <= 297216000u64, max_b_frames: 0u64 }
+    let adapters = bloop.capture.enumerate_adapters()
+    let candidates = encoder_candidates(adapters.view_of())
+    let nc = candidates.len()
+    for ci in 0u64..nc {
+        let cand = candidates[ci]
+        if !bloop.encode.ff_encoder_exists(cand.backend) { continue }
+        let br = effective_bitrate_for(set, vw, vh, cand.backend)
+        let pr = adapter_preset(cand.adapter_id, set.preset, vw, vh, fps, cand.backend)
+        let cfg = bloop.encode.EncoderConfig {
+            backend: cand.backend, width: p.video_w, height: p.video_h, fps: fps,
+            gop_frames: p.gop, bitrate_bps: br, preset: pr,
+            tune_vbr: cand.adapter_id == 0x10027550u64 && set.preset == 3u64 && set.bitrate_bps == 0u64 && vw * vh * fps <= 297216000u64,
+            max_b_frames: 0u64, dxgi_index: cand.dxgi_index
+        }
         let erc = bloop.encode.enc_open(cfg)
         if erc >= 0 {
-            p.backend = b
+            p.backend = cand.backend
             p.bitrate = br
+            p.adapter_id = cand.adapter_id
             opened = true
             break
         }
         last_rc = erc
-        tried = "${tried}${bloop.encode.backend_name(b)} "
+        tried = "${tried}${bloop.encode.backend_name(cand.backend)}@${cand.dxgi_index}:${erc} "
+    }
+    if !opened {
+        // No physical adapters enumerated: preserve legacy driver-default order.
+        p.adapter_id = bloop.capture.BloopCap.bloop_cap_adapter_id().to_u64()
+        for ci in 0u64..9u64 {
+            let b = backend_candidate(ci, p.adapter_id)
+            if !bloop.encode.ff_encoder_exists(b) { continue }
+            let br = effective_bitrate_for(set, vw, vh, b)
+            let pr = adapter_preset(p.adapter_id, set.preset, vw, vh, fps, b)
+            let cfg = bloop.encode.EncoderConfig {
+                backend: b, width: p.video_w, height: p.video_h, fps: fps,
+                gop_frames: p.gop, bitrate_bps: br, preset: pr,
+                tune_vbr: p.adapter_id == 0x10027550u64 && set.preset == 3u64 && set.bitrate_bps == 0u64 && vw * vh * fps <= 297216000u64,
+                max_b_frames: 0u64, dxgi_index: -1
+            }
+            let erc = bloop.encode.enc_open(cfg)
+            if erc >= 0 {
+                p.backend = b
+                p.bitrate = br
+                opened = true
+                break
+            }
+            last_rc = erc
+            tried = "${tried}${bloop.encode.backend_name(b)} "
+        }
     }
     if !opened {
         close_capture(mut p)

@@ -12,6 +12,8 @@
 #include <libavutil/frame.h>
 #include <libavutil/opt.h>
 #include <libavutil/pixfmt.h>
+#include <libavutil/hwcontext.h>
+#include <dxgi.h>
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 
@@ -19,6 +21,7 @@ static SwsContext *scaler;
 
 static AVCodecContext *g_enc;
 static AVPacket *g_pending;
+static AVBufferRef *g_hw_device_ctx;
 // Capture runs on one thread. A clip temporarily selects its own output.
 typedef struct {
     AVFormatContext *ctx;
@@ -159,64 +162,147 @@ int32_t bloop_ff_hybrid_supported(void) {
     return found;
 }
 
-int32_t bloop_enc_open(int32_t backend, int32_t w, int32_t h, int32_t fps, int32_t gop, int32_t bitrate, int32_t preset, int32_t max_b, int32_t tune_vbr) {
-    g_err[0] = 0;
-    if (g_enc) { avcodec_free_context(&g_enc); g_enc = NULL; }
+static void release_video_encoder(void) {
     if (g_pending) { av_packet_free(&g_pending); g_pending = NULL; }
+    if (g_enc) { avcodec_free_context(&g_enc); g_enc = NULL; }
+    if (g_hw_device_ctx) { av_buffer_unref(&g_hw_device_ctx); g_hw_device_ctx = NULL; }
+}
+
+// Best-effort CUDA device count via the NVIDIA driver DLL (no link-time CUDA dependency).
+static int bloop_cuda_device_count(void) {
+    HMODULE lib = LoadLibraryA("nvcuda.dll");
+    if (!lib) return 0;
+    int (*cu_init)(unsigned int) = (int (*)(unsigned int))GetProcAddress(lib, "cuInit");
+    int (*cu_count)(int *) = (int (*)(int *))GetProcAddress(lib, "cuDeviceGetCount");
+    int count = 0;
+    if (cu_init && cu_count && cu_init(0) == 0 && cu_count(&count) == 0 && count > 0) {
+        if (count > 8) count = 8;
+    } else count = 0;
+    FreeLibrary(lib);
+    return count;
+}
+
+// FFmpeg hwdevice_ctx for the requested DXGI adapter and encoder family.
+// AMF has no AVOption for the GPU: D3D11VA(dxgi_index) -> derived AMF context.
+// QSV has no "gpu" option: child_device_type=d3d11va, child_device=dxgi_index.
+// NVENC maps CUDA ordinals via the "gpu" AVOption in bloop_enc_open.
+static int create_bound_hw_device(int32_t backend, int32_t dxgi_index, AVBufferRef **out) {
+    *out = NULL;
+    if (dxgi_index < 0) return 0;
+    char dev[32];
+    snprintf(dev, sizeof(dev), "%d", dxgi_index);
+    int ret;
+    if (backend <= 2) {
+        AVBufferRef *d3d = NULL;
+        ret = av_hwdevice_ctx_create(&d3d, AV_HWDEVICE_TYPE_D3D11VA, dev, NULL, 0);
+        if (ret < 0) { set_ff_err(ret, "d3d11va hwdevice"); return ret; }
+        ret = av_hwdevice_ctx_create_derived(out, AV_HWDEVICE_TYPE_AMF, d3d, 0);
+        av_buffer_unref(&d3d);
+        if (ret < 0) { set_ff_err(ret, "amf hwdevice derive"); return ret; }
+        return 0;
+    }
+    if (backend >= 6) {
+        AVDictionary *opts = NULL;
+        av_dict_set(&opts, "child_device_type", "d3d11va", 0);
+        av_dict_set(&opts, "child_device", dev, 0);
+        ret = av_hwdevice_ctx_create(out, AV_HWDEVICE_TYPE_QSV, NULL, opts, 0);
+        av_dict_free(&opts);
+        if (ret < 0) { set_ff_err(ret, "qsv hwdevice"); return ret; }
+        return 0;
+    }
+    return 0;
+}
+
+int32_t bloop_enc_open(int32_t backend, int32_t w, int32_t h, int32_t fps, int32_t gop, int32_t bitrate, int32_t preset, int32_t max_b, int32_t tune_vbr, int32_t dxgi_index) {
+    g_err[0] = 0;
+    release_video_encoder();
     const char *name = backend_name(backend);
     const AVCodec *codec = avcodec_find_encoder_by_name(name);
     if (!codec) {
         snprintf(g_err, sizeof(g_err), "encoder %s not found in this FFmpeg build", name);
         return -100;
     }
-    g_enc = avcodec_alloc_context3(codec);
-    if (!g_enc) { set_msg("avcodec_alloc_context3 failed"); return -101; }
-    g_enc->width = w & ~1;
-    g_enc->height = h & ~1;
-    g_enc->pix_fmt = AV_PIX_FMT_NV12;
-    g_enc->time_base = (AVRational){1, fps > 0 ? fps : 30};
-    g_enc->framerate = (AVRational){fps > 0 ? fps : 30, 1};
-    g_enc->gop_size = gop > 0 ? gop : 60;
-    g_enc->max_b_frames = max_b;
-    g_enc->flags |= AV_CODEC_FLAG_CLOSED_GOP;
-    g_enc->bit_rate = bitrate;
-    g_enc->colorspace = AVCOL_SPC_SMPTE170M;
-    g_enc->color_range = AVCOL_RANGE_MPEG;
-    AVDictionary *dict = NULL;
-    if (backend <= 2) {
-        const char *preset_name = preset == 0 ? "speed" : preset == 2 ? "quality" : "balanced";
-        av_dict_set(&dict, "usage", backend == 0 ? "lowlatency_high_quality" : "high_quality", 0);
-        if (backend == 0) {
-            if (tune_vbr) {
-                // One second of peak-constrained VBR buffering for motion bursts.
-                g_enc->rc_max_rate = (int64_t)bitrate * 3 / 2;
-                g_enc->rc_buffer_size = bitrate;
-            }
-            av_dict_set(&dict, "async_depth", "2", 0);
-            av_dict_set(&dict, "preanalysis", "false", 0);
+    // Explicit binding first; always allow one clean driver-default retry so an
+    // unusable explicit device does not regress a working single-GPU setup.
+    int attempts = 1;
+    if (dxgi_index >= 0) {
+        if (backend >= 3 && backend <= 5) {
+            int cuda = bloop_cuda_device_count();
+            attempts = (cuda > 0 ? cuda : 1) + 1;
+        } else {
+            attempts = 2;
         }
-        av_dict_set(&dict, "quality", preset_name, 0);
-        av_dict_set(&dict, "preset", preset_name, 0);
-        av_dict_set(&dict, "rc", "vbr_peak", 0);
-        av_dict_set(&dict, "pa_scene_change_detection_enable", "false", 0);
-        av_dict_set(&dict, "forced_idr", "true", 0);
-    } else if (backend <= 5) {
-        const char *preset_name = preset == 0 ? "p1" : preset == 2 ? "p7" : "p4";
-        av_dict_set(&dict, "preset", preset_name, 0);
-        av_dict_set(&dict, "rc", "vbr", 0);
-        av_dict_set(&dict, "aq-mode", "1", 0);
-    } else {
-        const char *preset_name = preset == 0 ? "veryfast" : preset == 2 ? "veryslow" : "medium";
-        av_dict_set(&dict, "preset", preset_name, 0);
     }
-    int ret = avcodec_open2(g_enc, codec, &dict);
-    av_dict_free(&dict);
-    if (ret < 0) {
-        set_ff_err(ret, "avcodec_open2");
+    int last_ret = -1;
+    for (int attempt = 0; attempt < attempts; attempt++) {
+        int explicit = attempt < attempts - 1;
+        AVBufferRef *hw = NULL;
+        if (explicit && dxgi_index >= 0 && (backend <= 2 || backend >= 6)) {
+            int hret = create_bound_hw_device(backend, dxgi_index, &hw);
+            if (hret < 0) { last_ret = hret; continue; }
+        }
+        g_enc = avcodec_alloc_context3(codec);
+        if (!g_enc) {
+            av_buffer_unref(&hw);
+            set_msg("avcodec_alloc_context3 failed");
+            return -101;
+        }
+        g_enc->width = w & ~1;
+        g_enc->height = h & ~1;
+        g_enc->pix_fmt = AV_PIX_FMT_NV12;
+        g_enc->time_base = (AVRational){1, fps > 0 ? fps : 30};
+        g_enc->framerate = (AVRational){fps > 0 ? fps : 30, 1};
+        g_enc->gop_size = gop > 0 ? gop : 60;
+        g_enc->max_b_frames = max_b;
+        g_enc->flags |= AV_CODEC_FLAG_CLOSED_GOP;
+        g_enc->bit_rate = bitrate;
+        g_enc->colorspace = AVCOL_SPC_SMPTE170M;
+        g_enc->color_range = AVCOL_RANGE_MPEG;
+        AVDictionary *dict = NULL;
+        if (backend <= 2) {
+            const char *preset_name = preset == 0 ? "speed" : preset == 2 ? "quality" : "balanced";
+            av_dict_set(&dict, "usage", backend == 0 ? "lowlatency_high_quality" : "high_quality", 0);
+            if (backend == 0) {
+                if (tune_vbr) {
+                    // One second of peak-constrained VBR buffering for motion bursts.
+                    g_enc->rc_max_rate = (int64_t)bitrate * 3 / 2;
+                    g_enc->rc_buffer_size = bitrate;
+                }
+                av_dict_set(&dict, "async_depth", "2", 0);
+                av_dict_set(&dict, "preanalysis", "false", 0);
+            }
+            av_dict_set(&dict, "quality", preset_name, 0);
+            av_dict_set(&dict, "preset", preset_name, 0);
+            av_dict_set(&dict, "rc", "vbr_peak", 0);
+            av_dict_set(&dict, "pa_scene_change_detection_enable", "false", 0);
+            av_dict_set(&dict, "forced_idr", "true", 0);
+        } else if (backend <= 5) {
+            const char *preset_name = preset == 0 ? "p1" : preset == 2 ? "p7" : "p4";
+            av_dict_set(&dict, "preset", preset_name, 0);
+            av_dict_set(&dict, "rc", "vbr", 0);
+            av_dict_set(&dict, "aq-mode", "1", 0);
+            if (explicit && dxgi_index >= 0) {
+                char gpu[16];
+                snprintf(gpu, sizeof(gpu), "%d", attempt);
+                av_dict_set(&dict, "gpu", gpu, 0);
+            }
+        } else {
+            const char *preset_name = preset == 0 ? "veryfast" : preset == 2 ? "veryslow" : "medium";
+            av_dict_set(&dict, "preset", preset_name, 0);
+        }
+        if (hw) { g_enc->hw_device_ctx = hw; hw = NULL; }
+        int ret = avcodec_open2(g_enc, codec, &dict);
+        av_dict_free(&dict);
+        if (ret >= 0) {
+            g_hw_device_ctx = g_enc->hw_device_ctx ? av_buffer_ref(g_enc->hw_device_ctx) : NULL;
+            return 0;
+        }
+        last_ret = ret;
+        av_buffer_unref(&hw);
         avcodec_free_context(&g_enc);
-        return ret;
     }
-    return 0;
+    set_ff_err(last_ret, "avcodec_open2");
+    return last_ret;
 }
 
 int32_t bloop_enc_extradata_len(void) {
@@ -322,8 +408,7 @@ int32_t bloop_enc_flush(void) {
 int32_t bloop_enc_close(void) {
     sws_freeContext(scaler);
     scaler = NULL;
-    if (g_pending) { av_packet_free(&g_pending); g_pending = NULL; }
-    if (g_enc) { avcodec_free_context(&g_enc); g_enc = NULL; }
+    release_video_encoder();
     return 0;
 }
 

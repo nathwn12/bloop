@@ -8,7 +8,7 @@ pub extern service BloopEncode {
     fn bloop_ff_hybrid_supported() -> i32 = "bloop_ff_hybrid_supported"
     fn bloop_ff_rename(from: [u8], to: [u8]) -> i32 = "bloop_ff_rename"
     fn bloop_ff_delete(path: [u8]) -> i32 = "bloop_ff_delete"
-    fn bloop_enc_open(backend: i32, w: i32, h: i32, fps: i32, gop: i32, bitrate: i32, preset: i32, max_b: i32, tune_vbr: i32) -> i32 = "bloop_enc_open"
+    fn bloop_enc_open(backend: i32, w: i32, h: i32, fps: i32, gop: i32, bitrate: i32, preset: i32, max_b: i32, tune_vbr: i32, dxgi_index: i32) -> i32 = "bloop_enc_open"
     fn bloop_enc_extradata_len() -> i32 = "bloop_enc_extradata_len"
     fn bloop_enc_extradata(mut buf: [u8]) -> i32 = "bloop_enc_extradata"
     fn bloop_enc_send_nv12(w: i32, h: i32, pts: i64, force_idr: i32, y: [u8], uv: [u8]) -> i32 = "bloop_enc_send_nv12"
@@ -97,6 +97,7 @@ pub struct EncoderConfig {
     pub tune_vbr: bool = false
     pub preset: u64 = 1
     pub max_b_frames: u64 = 0
+    pub dxgi_index: i32 = -1
 }
 
 pub struct MuxConfig {
@@ -180,7 +181,7 @@ pub fn ff_delete(path: str) -> i32 needs { BloopEncode } {
 }
 
 pub fn enc_open(cfg: EncoderConfig) -> i32 needs { BloopEncode } {
-    BloopEncode.bloop_enc_open(backend_id(cfg.backend), cfg.width.to_i32(), cfg.height.to_i32(), cfg.fps.to_i32(), cfg.gop_frames.to_i32(), cfg.bitrate_bps.to_i32(), cfg.preset.to_i32(), cfg.max_b_frames.to_i32(), if cfg.tune_vbr { 1 } else { 0 })
+    BloopEncode.bloop_enc_open(backend_id(cfg.backend), cfg.width.to_i32(), cfg.height.to_i32(), cfg.fps.to_i32(), cfg.gop_frames.to_i32(), cfg.bitrate_bps.to_i32(), cfg.preset.to_i32(), cfg.max_b_frames.to_i32(), if cfg.tune_vbr { 1 } else { 0 }, cfg.dxgi_index)
 }
 
 pub fn enc_extradata() -> Vec<u8> needs { BloopEncode } {

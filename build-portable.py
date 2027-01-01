@@ -129,7 +129,7 @@ def publish(exe):
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(dir=os.getenv("BLOOP_BUILD_TEMP") or (r"S:\artifacts\_scratch" if Path(r"S:\artifacts\_scratch").is_dir() else None), prefix="bloop-build-") as tmp:
+    with tempfile.TemporaryDirectory(dir=os.getenv("BLOOP_BUILD_TEMP"), prefix="bloop-build-") as tmp:
         stage = Path(tmp)
         output = stage / "bloop.exe"
         env = dict(os.environ, TEMP=tmp, TMP=tmp, TMPDIR=tmp)

@@ -1,6 +1,6 @@
 # Bloop 0.1.0
 
-Private Windows x64 test build (HEAD `89074a5`, baseline tag `baseline-89074a5`). Not published externally.
+Windows x64 release candidate (HEAD `b9da010`, baseline tag `baseline-89074a5`).
 
 Bloop is a tray recorder with continuous replay, manual recording, and screenshots. Closing the main window keeps replay active; use the tray menu to open settings or quit.
 
@@ -86,6 +86,6 @@ Stop on any failure. `build-portable.py` checks the icon, GUI subsystem, clean e
 
 ## License and redistribution
 
-- FFmpeg shared DLLs (`avcodec-63`, `avformat-63`, `avutil-61`, `swscale-10`, `swresample-7`) are LGPL v3; `runtime/LICENSE.txt` is included in the provisioned runtime.
-- LGPL shared-library obligations apply to external redistribution: prominent notice of FFmpeg use, a copy of the LGPL/GPL notices, and the corresponding source / relinking path. Review FFmpeg redistribution terms and source obligations before external publication.
+- FFmpeg shared DLLs (`avcodec-63`, `avformat-63`, `avutil-61`, `swscale-10`, `swresample-7`) are LGPL v3 or later; `runtime/LICENSE.txt` is the LGPLv3 text at FFmpeg commit `8012bd6348`.
+- External redistribution also requires the GPLv3 text (§4(b)), prominent FFmpeg attribution, and the exact source/configure/third-party-library offer for pinned build `n9.1-70-g8012bd6348` (see https://ffmpeg.org/legal.html and https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/latest). The runtime self-repair currently restores pinned DLLs; confirm this satisfies LGPLv3 relinking obligations before public release.
 - This repository contains no top-level license for Bloop itself; establish the project's own license terms before any external release.

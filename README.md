@@ -6,4 +6,6 @@ Hardware video selection enumerates all physical DXGI adapters (discrete GPUs, A
 
 MP4 uses hybrid fragmentation when supported and fragmented MP4 otherwise. The first audio track is the playback mix. All audio tracks use one uniform setting: 128 kb/s, 48 kHz stereo. Opus is preferred where MP4 supports it, with AAC, MP3 and PCM fallback. Separate tracks increase total file size.
 
+Requires Windows 10 22H2 or newer (x64) and a GPU with hardware video encoding. Bundled FFmpeg shared libraries are LGPL v3 or later (`runtime/LICENSE.txt`); see [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html) for the exact notices and source/configure offer corresponding to pinned build `n9.1-70-g8012bd6348` ([source](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/latest)).
+
 See [build instructions](PUBLISH.md).

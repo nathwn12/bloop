@@ -10,4 +10,4 @@ Quit Bloop from the tray first. From the repository root in PowerShell run
 
 Stop on any failure. The portable builder checks the icon, GUI subsystem, clean extraction and damaged runtime repair before replacing the Desktop copy. Set BLOOP_BUILD_TEMP to override the build scratch location. The installer uses the same portable payload and installs per user. Both editions share settings and runtime under %LOCALAPPDATA%\Bloop\Blood-v1.
 
-This is a private test build. Review FFmpeg redistribution terms and source obligations before external publication.
+Before external publication, include the FFmpeg LGPL/GPL notices and source/configure offer (see README.md), and establish Bloop's own license terms.

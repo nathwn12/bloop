@@ -1,6 +1,6 @@
 <div align="center">
 
-![Bloop banner — continuous replay, recording and screenshots for Windows](assets/bloop-banner.png)
+<img src="assets/bloop-banner.png" alt="Bloop banner — continuous replay, recording and screenshots for Windows" width="960">
 
 <h1>Bloop</h1>
 
@@ -35,13 +35,13 @@
 
 **First run:** complete setup (save folder, hotkeys, theme, audio mode). Replay starts automatically once capture is ready, and closing the window keeps replay running.
 
-**Initial setup** — three short steps: theme, hotkeys and save folder, game mode and autostart.
+<p align="center"><strong>Initial setup</strong> - three short steps: theme, hotkeys and save folder, game mode and autostart.</p>
 
-![Bloop initial setup](docs/setup.png)
+<p align="center"><img src="docs/setup.png" width="440" alt="Bloop initial setup"></p>
 
-**Fully set up** — compact action panel, clip length, and live replay status.
+<p align="center"><strong>Fully set up</strong> - compact action panel, clip length, and live replay status.</p>
 
-![Bloop main window](docs/screenshot.png)
+<p align="center"><img src="docs/screenshot.png" width="440" alt="Bloop main window"></p>
 
 ### Hotkeys
 

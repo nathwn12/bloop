@@ -18,8 +18,8 @@ Bloop is a tray recorder with continuous replay, manual recording, and screensho
 
 1. Quit any running Bloop instance from the tray (single-instance mutex `BloopSingleInstance` blocks install/update while running).
 2. Choose one:
-   - **Installer**: run `%USERPROFILE%\Desktop\bloop-setup.exe`. Installs per user to `%LOCALAPPDATA%\Programs\Bloop`, creates Desktop and Start Menu shortcuts. Uninstall removes only the installed copy's `HKCU\...\Run\Bloop` autostart command; settings, recordings, and the runtime cache survive.
-   - **Portable**: run `%USERPROFILE%\Desktop\bloop.exe` directly. On first launch it provisions the verified FFmpeg runtime into `%LOCALAPPDATA%\Bloop\Blood-v1\runtime`.
+   - **Installer**: run `%USERPROFILE%\Desktop\bloop\bloop-setup.exe`. Installs per user to `%LOCALAPPDATA%\Programs\Bloop`, creates Desktop and Start Menu shortcuts. Uninstall removes only the installed copy's `HKCU\...\Run\Bloop` autostart command; settings, recordings, and the runtime cache survive.
+   - **Portable**: run `%USERPROFILE%\Desktop\bloop\bloop.exe` directly. On first launch it provisions the verified FFmpeg runtime into `%LOCALAPPDATA%\Bloop\Blood-v1\runtime`.
 3. Complete first-run setup (save folder, hotkeys, theme, audio mode). Replay starts automatically when capture is ready; closing the window keeps replay running.
 4. Use tray buttons or the configured hotkeys for Screenshot, Record (toggle), and Clip (save replay). Advanced settings expose resolution (Native/720p/1080p/1440p), FPS (30/60), bitrate (0 = auto), encoder preset, hotkeys, game mode, autostart, and theme.
 5. If media files are reported missing, use **Repair media files** in the UI or restart Bloop; the embedded pinned runtime is re-provisioned with SHA-256 verification.

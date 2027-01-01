@@ -5,7 +5,7 @@
 
 <h1>Bloop</h1>
 
-**Continuous replay, recording and screenshots for Windows — press a hotkey, keep the moment.**
+**A Windows screen recorder with continuous replay, manual recording and screenshots — press a hotkey, keep the moment.**
 
 ![Version](https://img.shields.io/badge/version-v0.1.0-F9726E) ![Platform](https://img.shields.io/badge/Windows-10%2022H2%2B%20x64-170F12) ![License](https://img.shields.io/badge/license-MIT-FFF0EA) ![Encoder](https://img.shields.io/badge/video-hardware%20GPU%20required-F9726E)
 

@@ -1,6 +1,6 @@
 {
   "name": "Bloop",
-  "tagline": "Continuous replay, recording and screenshots for Windows — press a hotkey, keep the moment.",
+  "tagline": "A Windows screen recorder with continuous replay, manual recording and screenshots — press a hotkey, keep the moment.",
   "version": {
     "file": "package.blood",
     "regex": "version:\\s*\"([^\"]+)\""

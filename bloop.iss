@@ -30,6 +30,7 @@ Source: "{#Payload}"; DestDir: "{app}"; DestName: "bloop.exe"; Flags: ignorevers
 
 [Icons]
 Name: "{userprograms}\Bloop"; Filename: "{app}\bloop.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\Bloop"; Filename: "{app}\bloop.exe"; WorkingDir: "{app}"
 
 [Code]
 // Only remove startup commands owned by the installed copy. Portable copies

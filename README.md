@@ -101,6 +101,8 @@ Bundled FFmpeg `n9.1-70-g8012bd6348` LGPL shared DLLs are SHA-256 verified at st
 
 ## Honest limitations
 
+- Both `bloop.exe` and `bloop-setup.exe` are unsigned (`NotSigned`); Windows SmartScreen may warn on first run.
+
 - Opus VBR targeting 128 kb/s typically measures ~85–135 kb/s depending on signal.
 - The first Mix audio track ends roughly 90–145 ms before the video track (tail silence).
 - A benign `[libopus] 1 frames left in queue` stderr warning can appear on buffering shutdown.
@@ -131,6 +133,6 @@ See [PUBLISH.md](PUBLISH.md) for details and [RELEASE.md](RELEASE.md) for the re
 | **Cinzel Bold** (wordmark) | SIL Open Font License 1.1 | [assets/fonts/Cinzel-OFL.txt](assets/fonts/Cinzel-OFL.txt) |
 | **FFmpeg** shared libraries | LGPL v3 or later | [runtime/LICENSE.txt](runtime/LICENSE.txt) |
 
-All four notices ship with both editions: under `%LOCALAPPDATA%\Bloop\Blood-v1\licenses` for portable, and `{app}\licenses` for the installer. External redistribution of FFmpeg `n9.1-70-g8012bd6348` also requires the GPLv3 text (§4(b)), prominent attribution and the exact source/configure/third-party-library offer — see [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html) and [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/latest).
+Four notices are embedded in the v0.1.0 editions: under `%LOCALAPPDATA%\Bloop\Blood-v1\licenses` for portable, and `{app}\licenses` for the installer. [GPLv3.txt](GPLv3.txt) (§4(b)) and [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) provide the GPLv3 text, prominent FFmpeg attribution, exact configure line, three-year written source offer and relinking guidance for FFmpeg `n9.1-70-g8012bd6348`; see [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).
 
 Developed by [@nathwn12](https://github.com/nathwn12).

@@ -1,6 +1,6 @@
 # Bloop 0.1.0
 
-Windows x64 release candidate.
+Windows x64 release (`v0.1.0`, published 2027-01-01).
 
 Bloop is a tray recorder with continuous replay, manual recording, and screenshots. Closing the main window keeps replay active; use the tray menu to open settings or quit.
 
@@ -98,6 +98,6 @@ Both editions land in `%USERPROFILE%\Desktop\bloop\`. Stop on any failure. `buil
 ## License and redistribution
 
 - FFmpeg shared DLLs (`avcodec-63`, `avformat-63`, `avutil-61`, `swscale-10`, `swresample-7`) are LGPL v3 or later; `runtime/LICENSE.txt` is the LGPLv3 text at FFmpeg commit `8012bd6348`.
-- External redistribution also requires the GPLv3 text (§4(b)), prominent FFmpeg attribution, and the exact source/configure/third-party-library offer for pinned build `n9.1-70-g8012bd6348` (see https://ffmpeg.org/legal.html and https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/latest). The runtime self-repair currently restores pinned DLLs; confirm this satisfies LGPLv3 relinking obligations before public release.
+- The GPLv3 text (§4(b)) is in [GPLv3.txt](GPLv3.txt); prominent FFmpeg attribution, the exact configure line for pinned build `n9.1-70-g8012bd6348`, a three-year written source offer, and relinking guidance are in [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) and the v0.1.0 GitHub release description (see https://ffmpeg.org/legal.html). Runtime self-repair restores the pinned DLL set; relinked installations require rebuilding from Bloop source with replacement digests. The v0.1.0 binaries embed the four notices listed below; the next build will also embed these two compliance files.
 - Bloop itself is MIT licensed, Copyright (c) 2026 nathwn12 ([LICENSE](LICENSE)); the bundled FFmpeg libraries remain under their own LGPL v3+ terms.
 - Distributed notices: `LICENSE` (Bloop MIT), `BLOOD-LICENSE.txt` (Blood MIT, © 2026 Anomaly), `assets/fonts/Cinzel-OFL.txt` (Cinzel, SIL OFL 1.1), and `runtime/LICENSE.txt` (FFmpeg LGPLv3 at commit `8012bd6348`). The portable edition extracts these to `%LOCALAPPDATA%\Bloop\Blood-v1\licenses`; the installer places them in `{app}\licenses`.

@@ -1,6 +1,6 @@
 # Bloop 0.1.0 release checklist
 
-Private GitHub repo `https://github.com/nathwn12/bloop` is created and `main` is pushed. **No tag or GitHub Release exists yet** — the coordinator owns tag/release creation after owner approval.
+GitHub repo `https://github.com/nathwn12/bloop` is public and `main` is pushed. Tag and GitHub Release `v0.1.0` are published at https://github.com/nathwn12/bloop/releases/tag/v0.1.0; both assets match the measured digests below.
 
 ## Local gate
 
@@ -26,13 +26,14 @@ Both files are in `%USERPROFILE%\Desktop\bloop\` and match `RELEASE-NOTES.md`:
 | `bloop.exe` | 128105984 | `7fedcaf54b81e5138e747a19ee17855ef310b3a0dd9f7754ffac8ca465881796` |
 | `bloop-setup.exe` | 49534733 | `d3673d83b61a009d929f68a061c9bc95462e9708fc0f12db8e42acde9b5cbb0b` |
 
-## Owner approval required before external publication
+## Post-publication decisions and open items
 
-- [x] Private GitHub repo created and `main` pushed (owner approved; coordinator owns visibility and release steps).
-- [ ] Tag name and GitHub Release creation (coordinator, after owner's go signal).
-- [ ] Decide on tracked large binaries: `runtime/*.dll` (~125.8 MB, including 96.3 MB `avcodec-63.dll`) and 163 `vendor/ffmpeg` files are committed for reproducible offline builds. Options: keep as-is, move to Git LFS, or fetch pinned runtime at build time (weakens offline reproducibility).
-- [ ] FFmpeg LGPL v3+ compliance review: add the GPLv3 text (§4(b)), prominent FFmpeg attribution, exact source/configure/third-party-library offer for pinned build `n9.1-70-g8012bd6348` to the public release description and distribution, and confirm runtime self-repair satisfies LGPLv3 relinking obligations.
-- [ ] Note the unsigned-executable SmartScreen warning on first run (code signing is not configured).
+- [x] GitHub repository created, `main` pushed, and visibility set to public (owner approved).
+- [x] Tag `v0.1.0` and GitHub Release created (published at https://github.com/nathwn12/bloop/releases/tag/v0.1.0).
+- [x] Tracked large binaries decision: keep `runtime/*.dll` (~125.8 MB, including 96.3 MB `avcodec-63.dll`) and 156 `vendor/ffmpeg` files committed in public history for reproducible offline builds; clone size accepted.
+- [x] FFmpeg LGPL v3+ compliance package in repo and v0.1.0 release description: [GPLv3.txt](GPLv3.txt) (§4(b)), [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) (prominent attribution, exact configure line for `n9.1-70-g8012bd6348`, three-year written source offer, relinking guidance).
+- [ ] Next rebuild: embed [GPLv3.txt](GPLv3.txt) and [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) in both installer and portable notice sets (v0.1.0 binaries ship the original four notices).
+- [x] Note the unsigned-executable SmartScreen warning on first run (code signing is not configured); documented in README.md and RELEASE-NOTES.md.
 - [ ] Hardware-validate NVIDIA NVENC, Intel QSV and APU encoding paths on target machines; current verified encoding evidence is AMD AMF only.
-- [ ] Final owner sign-off on a GitHub Release after live local testing.
-- [ ] Deliberate design note: Bloop uses its own dark native chrome even when the app theme is set to Light (same Blood palette as BLEEK, distinct simple layout with no menubar); Win10 gets a dark DWM frame via `DwmExtendFrameIntoClientArea`, Win11 gets rounded corners/Mica.
+- [x] Owner-approved `v0.1.0` GitHub Release published 2027-01-01; live local testing on additional hardware remains open (see hardware-validate item).
+- [ ] Deliberate design note: Bloop uses its own dark native chrome even when the app theme is set to Light (same Blood palette as Bleep, distinct simple layout with no menubar); Win10 gets a dark DWM frame via `DwmExtendFrameIntoClientArea`, Win11 gets rounded corners/Mica.

@@ -1,0 +1,57 @@
+{
+  "name": "Bloop",
+  "tagline": "Continuous replay, recording and screenshots for Windows — press a hotkey, keep the moment.",
+  "version": {
+    "file": "package.blood",
+    "regex": "version:\\s*\"([^\"]+)\""
+  },
+  "banner": {
+    "src": "assets/bloop-banner.png",
+    "width": 960,
+    "alt": "Bloop banner — continuous replay, recording and screenshots for Windows"
+  },
+  "badges": [
+    {
+      "label": "version",
+      "message": "v{version}",
+      "color": "F9726E",
+      "alt": "Version"
+    },
+    {
+      "label": "Windows",
+      "message": "10 22H2+ x64",
+      "color": "170F12",
+      "alt": "Platform"
+    },
+    {
+      "label": "license",
+      "message": "MIT",
+      "color": "FFF0EA",
+      "alt": "License"
+    },
+    {
+      "label": "video",
+      "message": "hardware GPU required",
+      "color": "F9726E",
+      "alt": "Encoder"
+    }
+  ],
+  "nav": [
+    {
+      "label": "Use it",
+      "href": "#use-it"
+    },
+    {
+      "label": "Configure it",
+      "href": "#configure-it"
+    },
+    {
+      "label": "Build it",
+      "href": "#build-it"
+    },
+    {
+      "label": "Licenses",
+      "href": "#licenses"
+    }
+  ]
+}

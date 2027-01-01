@@ -1,3 +1,4 @@
+<!-- readme-kit:begin hero -->
 <div align="center">
 
 <img src="assets/bloop-banner.png" alt="Bloop banner — continuous replay, recording and screenshots for Windows" width="960">
@@ -11,6 +12,7 @@
 [Use it](#use-it) • [Configure it](#configure-it) • [Build it](#build-it) • [Licenses](#licenses)
 
 </div>
+<!-- readme-kit:end hero -->
 
 ## Route to what you need
 

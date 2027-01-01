@@ -1,3 +1,33 @@
+# Bloop 0.1.1 (release candidate)
+
+Windows x64 release candidate (`v0.1.1`), built locally on 2027-01-02; not tagged or published yet. Published `v0.1.0` notes are preserved below.
+
+## Highlights in 0.1.1
+
+- **Six embedded notices**: both the installer and portable editions now embed [GPLv3.txt](GPLv3.txt) (§4(b)) and [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) alongside `LICENSE`, `BLOOD-LICENSE.txt`, `assets/fonts/Cinzel-OFL.txt`, and `runtime/LICENSE.txt`. Portable first-run extracts all six to `%LOCALAPPDATA%\Bloop\Blood-v1\licenses` (resources 208-213); the installer places all six in `{app}\licenses` (`LICENSE.txt`, `BLOOD-LICENSE.txt`, `Cinzel-OFL.txt`, `FFmpeg-LGPLv3.txt`, `GPLv3.txt`, `FFmpeg-NOTICE.md`).
+- Version metadata updated to `0.1.1` across the portable executable, installer, window title/version pill, and About panel. Application behavior, FFmpeg runtime `n9.1-70-g8012bd6348`, and encoding policy are unchanged from `0.1.0`.
+
+## Release candidate artifacts (measured 2027-01-02, not published)
+
+Built locally in `S:\artifacts\_scratch\bloop-v0.1.1-rc-20270102` with the publish step disabled; the Desktop copy was not touched:
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `bloop.exe` (portable) | 128145408 | `036f1771bd82bdd8b0f490a3540ccabce5b7341df89bec275d6c388917cb62d8` |
+| `bloop-setup.exe` (installer) | 49560916 | `fb9b4a10339f9b1f053a696dd0f45500f0b54c6bf5157672d48673742f9873d2` |
+
+## Verification status (v0.1.1 candidate)
+
+- `blood check` clean; `blood lint` advice-only (exit 0); `blood test` 22/22 passed; `node readme-kit/readme-kit.mjs lint .` PASS (Bloop v0.1.1).
+- Portable build validated GUI subsystem, icon, Windows VERSIONINFO `0.1.1.0`, clean runtime extraction, corrupt/missing DLL repair, and byte-identical extraction of all six notices. PE resources 208-213 match the repository files exactly.
+- Installer compiled with Inno Setup 7.1.1 from the validated portable payload; the compiler included all six notice sources, and a diagnostic uncompressed build confirmed the exact embedded bytes for all six.
+- Implemented but not hardware-validated: NVIDIA NVENC, Intel QSV, and APU encoding paths remain unverified; all verified encoding evidence is AMD AMF only.
+
+## License and redistribution
+
+- Bloop `0.1.1` embeds six notices in both editions: `LICENSE` (Bloop MIT), `BLOOD-LICENSE.txt` (Blood MIT, © 2026 Anomaly), `assets/fonts/Cinzel-OFL.txt` (Cinzel, SIL OFL 1.1), `runtime/LICENSE.txt` (FFmpeg LGPLv3 at commit `8012bd6348`), `GPLv3.txt` (GPLv3 text for FFmpeg LGPLv3 §4(b)), and `FFmpeg-NOTICE.md` (FFmpeg attribution, exact configure line, three-year written source offer, and relinking guidance). Portable extracts them to `%LOCALAPPDATA%\Bloop\Blood-v1\licenses`; installer places them in `{app}\licenses`.
+- Published `v0.1.0` binaries shipped the original four notices (`LICENSE`, `BLOOD-LICENSE.txt`, `Cinzel-OFL.txt`, `FFmpeg-LGPLv3.txt`). See the `v0.1.0` section below for its historical measurements.
+
 # Bloop 0.1.0
 
 Windows x64 release (`v0.1.0`, published 2027-01-01).
@@ -98,6 +128,6 @@ Both editions land in `%USERPROFILE%\Desktop\bloop\`. Stop on any failure. `buil
 ## License and redistribution
 
 - FFmpeg shared DLLs (`avcodec-63`, `avformat-63`, `avutil-61`, `swscale-10`, `swresample-7`) are LGPL v3 or later; `runtime/LICENSE.txt` is the LGPLv3 text at FFmpeg commit `8012bd6348`.
-- The GPLv3 text (§4(b)) is in [GPLv3.txt](GPLv3.txt); prominent FFmpeg attribution, the exact configure line for pinned build `n9.1-70-g8012bd6348`, a three-year written source offer, and relinking guidance are in [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) and the v0.1.0 GitHub release description (see https://ffmpeg.org/legal.html). Runtime self-repair restores the pinned DLL set; relinked installations require rebuilding from Bloop source with replacement digests. The published v0.1.0 binaries embed the four notices listed below; current source builds also embed `GPLv3.txt` and `FFmpeg-NOTICE.md`.
+- The GPLv3 text (§4(b)) is in [GPLv3.txt](GPLv3.txt); prominent FFmpeg attribution, the exact configure line for pinned build `n9.1-70-g8012bd6348`, a three-year written source offer, and relinking guidance are in [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) and the v0.1.0 GitHub release description (see https://ffmpeg.org/legal.html). Runtime self-repair restores the pinned DLL set; relinked installations require rebuilding from Bloop source with replacement digests. The published v0.1.0 binaries embedded the four notices listed below; `v0.1.1` adds `GPLv3.txt` and `FFmpeg-NOTICE.md`.
 - Bloop itself is MIT licensed, Copyright (c) 2026 nathwn12 ([LICENSE](LICENSE)); the bundled FFmpeg libraries remain under their own LGPL v3+ terms.
-- Distributed notices (six in current source builds): `LICENSE` (Bloop MIT), `BLOOD-LICENSE.txt` (Blood MIT, © 2026 Anomaly), `assets/fonts/Cinzel-OFL.txt` (Cinzel, SIL OFL 1.1), `runtime/LICENSE.txt` (FFmpeg LGPLv3 at commit `8012bd6348`), `GPLv3.txt` (GPLv3 text for FFmpeg LGPLv3 §4(b)), and `FFmpeg-NOTICE.md` (FFmpeg attribution, exact configure line, written source offer and relinking guidance). The portable edition extracts these to `%LOCALAPPDATA%\Bloop\Blood-v1\licenses`; the installer places them in `{app}\licenses`. Published v0.1.0 binaries contain the original four notices.
+- Distributed notices in v0.1.0 (four): `LICENSE` (Bloop MIT), `BLOOD-LICENSE.txt` (Blood MIT, © 2026 Anomaly), `assets/fonts/Cinzel-OFL.txt` (Cinzel, SIL OFL 1.1), and `runtime/LICENSE.txt` (FFmpeg LGPLv3 at commit `8012bd6348`). The portable edition extracted these to `%LOCALAPPDATA%\Bloop\Blood-v1\licenses`; the installer placed them in `{app}\licenses`. Published v0.1.0 binaries contain these four notices; v0.1.1 adds `GPLv3.txt` and `FFmpeg-NOTICE.md`.

@@ -1,6 +1,32 @@
-# Bloop 0.1.0 release checklist
+# Bloop release checklist
 
-GitHub repo `https://github.com/nathwn12/bloop` is public and `main` is pushed. Tag and GitHub Release `v0.1.0` are published at https://github.com/nathwn12/bloop/releases/tag/v0.1.0; both assets match the measured digests below.
+## v0.1.1 release candidate (local, not published)
+
+Status: source and docs prepared locally on `main`; artifacts built in `S:\artifacts\_scratch\bloop-v0.1.1-rc-20270102` and not published. No push, tag, GitHub release, or Desktop overwrite has been done.
+
+### Local gate (v0.1.1 candidate)
+
+- [x] Version bumped to `0.1.1` in `package.blood`, `bloop.iss`, `main.blood`, `build-portable.py`, `native/version.h`, README badge/pill, `PUBLISH.md`, `AGENTS.md` and `FFmpeg-NOTICE.md`.
+- [x] `blood check` clean, `blood lint` advice-only (exit 0), `blood test` 22/22 passed, `node readme-kit/readme-kit.mjs lint .` PASS on Blood 0.0.30.
+- [x] Portable candidate built with publish disabled; validated GUI subsystem, icon, VERSIONINFO `0.1.1.0`, runtime provisioning/self-repair, and all six notices extracted byte-identical (resources 208-213).
+- [x] Installer candidate compiled with Inno Setup 7.1.1 from the validated portable payload; all six notice files included in `{app}\licenses`.
+- [x] Release notes updated with v0.1.1 candidate measurements; published v0.1.0 facts preserved below.
+- [x] Attribution and license hygiene: six notices embedded/distributed in both editions (`LICENSE`, `BLOOD-LICENSE.txt`, `Cinzel-OFL.txt`, `FFmpeg-LGPLv3.txt`, `GPLv3.txt`, `FFmpeg-NOTICE.md`); no private paths or secrets in tracked files.
+- [ ] Final owner verification and publication: push `main`, tag `v0.1.1`, create GitHub Release, upload both assets, verify the release description includes the compliance links, and rebuild/copy Desktop artifacts. Not done in this local candidate step.
+- [ ] Hardware-validate NVIDIA NVENC, Intel QSV and APU encoding paths on target machines; current verified encoding evidence is AMD AMF only.
+
+### Candidate artifacts (measured locally, not published)
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `bloop.exe` | 128145408 | `036f1771bd82bdd8b0f490a3540ccabce5b7341df89bec275d6c388917cb62d8` |
+| `bloop-setup.exe` | 49560916 | `fb9b4a10339f9b1f053a696dd0f45500f0b54c6bf5157672d48673742f9873d2` |
+
+Artifacts remain at `S:\artifacts\_scratch\bloop-v0.1.1-rc-20270102` for final verification. Published `v0.1.0` artifacts below are unchanged.
+
+## v0.1.0 release checklist (published 2027-01-01 — historical)
+
+Historical evidence for the published `v0.1.0` release; current candidate status is above. GitHub repo `https://github.com/nathwn12/bloop` is public and `main` is pushed. Tag and GitHub Release `v0.1.0` are published at https://github.com/nathwn12/bloop/releases/tag/v0.1.0; both assets match the measured digests below.
 
 ## Local gate
 
@@ -12,7 +38,7 @@ GitHub repo `https://github.com/nathwn12/bloop` is public and `main` is pushed. 
 - [x] Visual check of the native chrome (WS_CAPTION removed): single integrated 36 px brand row (icon, Cinzel wordmark, `v0.1.0` pill, custom caption buttons), compact non-stretched buttons, 440x620 initial size, window title `Bloop 0.1.0`.
 - [x] Visual check of the simple dark About dialog (Bloop / nathwn12 / MIT / Blood / Cinzel / FFmpeg credits) against the main window.
 - [x] Full harness suite passing against the published portable (ground truth, probe, record, game record, replay, clean decode).
-- [x] Attribution and license hygiene: MIT `LICENSE`, `BLOOD-LICENSE.txt`, `assets/fonts/Cinzel-OFL.txt`, FFmpeg LGPLv3 `runtime/LICENSE.txt`, no private paths or secrets in tracked files; all four v0.1.0 notices distributed with both editions (current source adds `GPLv3.txt` and `FFmpeg-NOTICE.md`; see post-publication item).
+- [x] Attribution and license hygiene: MIT `LICENSE`, `BLOOD-LICENSE.txt`, `assets/fonts/Cinzel-OFL.txt`, FFmpeg LGPLv3 `runtime/LICENSE.txt`, no private paths or secrets in tracked files; all four v0.1.0 notices distributed with both editions (v0.1.1 adds `GPLv3.txt` and `FFmpeg-NOTICE.md`; see v0.1.1 candidate above).
 - [x] Single version source of truth in `package.blood` verified by `build-portable.py` against `main.blood`, `bloop.iss` and generated `native/version.h`.
 - [x] `RELEASE-NOTES.md` records the exact measured SHA-256 and byte sizes of the published candidates.
 

@@ -1,6 +1,6 @@
 namespace bloop
 
-pub const VERSION: str = "0.1.0"
+pub const VERSION: str = "0.1.1"
 
 pub extern service BloopTray {
     fn bloop_menu_theme(dark: i32) -> i32 = "bloop_menu_theme"

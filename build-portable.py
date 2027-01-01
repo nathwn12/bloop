@@ -10,7 +10,7 @@ import shutil
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-VERSION = (0, 1, 0, 0)
+VERSION = (0, 1, 1, 0)
 DEVELOPER = "nathwn12"
 NOTICE_RESOURCES = (
     (208, "LICENSE", "LICENSE.txt"),

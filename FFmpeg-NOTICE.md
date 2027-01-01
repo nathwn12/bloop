@@ -51,6 +51,7 @@ is missing or fails verification; a relinked installation therefore requires a
 build from Bloop's source with the replacement digests (the digests and headers /
 import libraries are in `runtime/` and `vendor/ffmpeg/`).
 
-This notice accompanies the v0.1.0 GitHub release description and the repository;
-the four notices embedded in the v0.1.0 binaries are listed in
+This notice accompanies the Bloop GitHub release descriptions and the repository.
+The four notices embedded in the v0.1.0 binaries and the six notices embedded in
+v0.1.1 and later binaries are listed in
 [RELEASE-NOTES.md](RELEASE-NOTES.md#license-and-redistribution).

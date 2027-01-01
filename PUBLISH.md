@@ -1,4 +1,4 @@
-# Bloop 0.1.0 release builds
+# Bloop 0.1.1 release builds
 
 Use Windows x64, Blood 0.0.30, Python 3, LLVM with the Windows SDK and Inno Setup 7.1.1. Keep the pinned FFmpeg headers, import libraries and runtime together.
 

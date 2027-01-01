@@ -6,11 +6,11 @@
 [Setup]
 AppId={{CC01F28C-E03E-438C-B72F-5DA84F181BB4}
 AppName=Bloop
-AppVersion=0.1.0
+AppVersion=0.1.1
 AppPublisher=nathwn12
 AppPublisherURL=https://github.com/nathwn12
 AppComments=Continuous replay, recording and screenshots for Windows
-VersionInfoVersion=0.1.0.0
+VersionInfoVersion=0.1.1.0
 VersionInfoCompany=nathwn12
 VersionInfoDescription=Bloop installer
 VersionInfoCopyright=Copyright (C) 2026 nathwn12

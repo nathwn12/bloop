@@ -7,7 +7,7 @@
 
 **A Windows screen recorder with continuous replay, manual recording and screenshots — press a hotkey, keep the moment.**
 
-![Version](https://img.shields.io/badge/version-v0.1.0-F9726E) ![Platform](https://img.shields.io/badge/Windows-10%2022H2%2B%20x64-170F12) ![License](https://img.shields.io/badge/license-MIT-FFF0EA) ![Encoder](https://img.shields.io/badge/video-hardware%20GPU%20required-F9726E)
+![Version](https://img.shields.io/badge/version-v0.1.1-F9726E) ![Platform](https://img.shields.io/badge/Windows-10%2022H2%2B%20x64-170F12) ![License](https://img.shields.io/badge/license-MIT-FFF0EA) ![Encoder](https://img.shields.io/badge/video-hardware%20GPU%20required-F9726E)
 
 [Use it](#use-it) • [Configure it](#configure-it) • [Build it](#build-it) • [Licenses](#licenses)
 
@@ -57,7 +57,7 @@ Press the key combo to save it, or **Esc** to cancel. Once set, clicking the but
 
 ### Top bar and tray
 
-- **Native top bar:** default Win32 caption removed; one 36 px brand row with the Bloop icon, Cinzel Bold wordmark, a clickable `v0.1.0` version pill (opens About), and native caption buttons. Bloop keeps its own compact, non-stretched buttons — no top-nav menubar.
+- **Native top bar:** default Win32 caption removed; one 36 px brand row with the Bloop icon, Cinzel Bold wordmark, a clickable `v0.1.1` version pill (opens About), and native caption buttons. Bloop keeps its own compact, non-stretched buttons — no top-nav menubar.
 - **Tray:** closing the window hides it in the tray while replay stays active; the tray icon menu opens settings, triggers actions, or quits.
 
 ## Configure it
@@ -135,6 +135,6 @@ See [PUBLISH.md](PUBLISH.md) for details and [RELEASE.md](RELEASE.md) for the re
 | **FFmpeg** GPLv3 compliance text | GPLv3 (§4(b)) | [GPLv3.txt](GPLv3.txt) |
 | **FFmpeg** attribution and source offer | Notice | [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) |
 
-Six notices are embedded in current source builds: under `%LOCALAPPDATA%\Bloop\Blood-v1\licenses` for portable, and `{app}\licenses` for the installer. The published v0.1.0 binaries ship the original four notices; current source builds include [GPLv3.txt](GPLv3.txt) (§4(b)) and [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md), which provide the GPLv3 text, prominent FFmpeg attribution, exact configure line, three-year written source offer and relinking guidance for FFmpeg `n9.1-70-g8012bd6348`; see [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).
+Bloop 0.1.1 embeds six notices: under `%LOCALAPPDATA%\Bloop\Blood-v1\licenses` for portable, and `{app}\licenses` for the installer. The earlier v0.1.0 binaries shipped the original four notices; [GPLv3.txt](GPLv3.txt) (§4(b)) and [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) are now included in both editions and provide the GPLv3 text, prominent FFmpeg attribution, exact configure line, three-year written source offer and relinking guidance for FFmpeg `n9.1-70-g8012bd6348`; see [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).
 
 Developed by [@nathwn12](https://github.com/nathwn12).

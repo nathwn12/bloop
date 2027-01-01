@@ -6,6 +6,7 @@
 *.settings.json
 *.mp4
 *.png
+!docs/*.png
 __pycache__/
 .blood/
 build/

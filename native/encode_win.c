@@ -26,6 +26,7 @@ static AVBufferRef *g_hw_device_ctx;
 typedef struct {
     AVFormatContext *ctx;
     int video_stream, header_done;
+    int64_t last_dts[16], last_pts[16];
 } MuxOutput;
 static MuxOutput outputs[2];
 static MuxOutput *output = &outputs[0];
@@ -415,6 +416,8 @@ int32_t bloop_enc_close(void) {
 int32_t bloop_mux_alloc(int32_t backend, int32_t w, int32_t h, const uint8_t *path, size_t path_len, const uint8_t *extra, size_t extra_len) {
     g_err[0] = 0;
     if (g_fmt) { set_msg("mux already open"); return -121; }
+    memset(output->last_dts, 0xFF, sizeof(output->last_dts));
+    memset(output->last_pts, 0xFF, sizeof(output->last_pts));
     const char *name = backend_name(backend);
     const AVCodec *codec = avcodec_find_encoder_by_name(name);
     if (!codec) {
@@ -514,30 +517,66 @@ int32_t bloop_mux_write_header(uint8_t *meta, size_t meta_cap) {
 
 int32_t bloop_mux_write(int32_t stream_idx, int32_t key, int32_t src_num, int32_t src_den, int64_t pts, int64_t dts, int64_t dur, const uint8_t *data, size_t len) {
     if (!g_fmt || !g_header_done) { set_msg("mux header not written"); return -115; }
+    if (stream_idx < 0 || (unsigned)stream_idx >= g_fmt->nb_streams ||
+        (unsigned)stream_idx >= 16 || src_num <= 0 || src_den <= 0 || !data || len == 0 ||
+        len > (size_t)INT32_MAX) {
+        snprintf(g_err, sizeof(g_err), "invalid mux packet stream=%d src=%d/%d pts=%lld dts=%lld len=%zu",
+                 stream_idx, src_num, src_den, (long long)pts, (long long)dts, len);
+        return AVERROR(EINVAL);
+    }
+    if (pts == AV_NOPTS_VALUE || dts == AV_NOPTS_VALUE || pts < 0 || dts < 0) {
+        snprintf(g_err, sizeof(g_err), "skipped negative/unknown timestamp stream=%d pts=%lld dts=%lld",
+                 stream_idx, (long long)pts, (long long)dts);
+        return 0;
+    }
     AVPacket *pkt = av_packet_alloc();
     if (!pkt) { set_msg("av_packet_alloc failed"); return -106; }
-    int ret = av_new_packet(pkt, len > 0 ? (int)len : 1);
+    int ret = av_new_packet(pkt, (int)len);
     if (ret < 0) {
         set_ff_err(ret, "av_new_packet");
         av_packet_free(&pkt);
         return ret;
     }
-    if (len > 0) memcpy(pkt->data, data, len);
-    pkt->size = (int)len;
+    memcpy(pkt->data, data, len);
     pkt->pts = pts;
     pkt->dts = dts;
-    pkt->duration = dur;
-    if (stream_idx < 0 || (unsigned)stream_idx >= g_fmt->nb_streams || src_num <= 0 || src_den <= 0) {
-        av_packet_free(&pkt);
-        return AVERROR(EINVAL);
-    }
+    pkt->duration = dur > 0 ? dur : 0;
     pkt->stream_index = stream_idx;
     if (key || stream_idx != g_video_stream) pkt->flags |= AV_PKT_FLAG_KEY;
-    av_packet_rescale_ts(pkt, (AVRational){src_num, src_den}, g_fmt->streams[stream_idx]->time_base);
+    AVRational dst_tb = g_fmt->streams[stream_idx]->time_base;
+    av_packet_rescale_ts(pkt, (AVRational){src_num, src_den}, dst_tb);
+    // All timestamp validation and monotonicity history live in the destination
+    // timebase (usually 1/1000 for MP4), never in the source fps/48k ticks.
+    if (pkt->pts == AV_NOPTS_VALUE || pkt->dts == AV_NOPTS_VALUE || pkt->pts < 0 || pkt->dts < 0) {
+        snprintf(g_err, sizeof(g_err), "skipped invalid rescaled timestamp stream=%d pts=%lld dts=%lld dst=%d/%d",
+                 stream_idx, (long long)pkt->pts, (long long)pkt->dts, dst_tb.num, dst_tb.den);
+        av_packet_free(&pkt);
+        return 0;
+    }
+    if (pkt->dts > pkt->pts) pkt->dts = pkt->pts;
+    if (pkt->dts <= output->last_dts[stream_idx]) {
+        snprintf(g_err, sizeof(g_err), "skipped non-monotonic dts stream=%d dts=%lld last=%lld",
+                 stream_idx, (long long)pkt->dts, (long long)output->last_dts[stream_idx]);
+        av_packet_free(&pkt);
+        return 0;
+    }
+    if (pkt->pts < output->last_pts[stream_idx]) {
+        pkt->pts = output->last_pts[stream_idx];
+        if (pkt->dts > pkt->pts) pkt->dts = pkt->pts;
+    }
     pkt->pos = -1;
     ret = av_interleaved_write_frame(g_fmt, pkt);
+    if (ret >= 0) {
+        output->last_dts[stream_idx] = pkt->dts;
+        output->last_pts[stream_idx] = pkt->pts;
+    } else {
+        char msg[256];
+        snprintf(msg, sizeof(msg), "av_interleaved_write_frame stream=%d pts=%lld dts=%lld size=%d src=%d/%d dst=%d/%d",
+                 stream_idx, (long long)pkt->pts, (long long)pkt->dts, pkt->size,
+                 src_num, src_den, dst_tb.num, dst_tb.den);
+        set_ff_err(ret, msg);
+    }
     av_packet_free(&pkt);
-    if (ret < 0) set_ff_err(ret, "av_interleaved_write_frame");
     return ret;
 }
 

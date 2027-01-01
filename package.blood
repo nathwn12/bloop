@@ -6,10 +6,10 @@ Package {
     ffi: .Some { value: Ffi {
         symbols: ["bloop_*"]
         windows: Link {
-            c_sources: ["native/encode_win.c", "native/capture_win.c", "native/audio_win.c", "native/tray_win.c", "native/provision_win.c"]
+            c_sources: ["native/encode_win.c", "native/capture_win.c", "native/audio_win.c", "native/tray_win.c", "native/provision_win.c", "native/chrome_win.c", "native/shot_win.c"]
             include_dirs: ["native", "vendor/ffmpeg/include"]
             c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE", "-D_WIN32_WINNT=0x0A00"]
-            libs: ["avcodec-63", "avformat-63", "avutil-61", "swresample-7", "swscale-10", "dxgi", "d3d11", "ole32", "uuid", "mmdevapi", "user32", "gdi32", "shell32", "kernel32", "winhttp", "bcrypt", "advapi32"]
+            libs: ["avcodec-63", "avformat-63", "avutil-61", "swresample-7", "swscale-10", "dxgi", "d3d11", "ole32", "uuid", "mmdevapi", "user32", "gdi32", "shell32", "kernel32", "winhttp", "bcrypt", "advapi32", "comctl32", "dwmapi"]
             lib_dirs: ["vendor/ffmpeg/lib"]
             ld_flags: [
                 "-Wl,/SUBSYSTEM:WINDOWS",

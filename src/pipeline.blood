@@ -16,6 +16,7 @@ pub struct Pipeline {
     pub video_h: u64 = 0u64
     pub adapter_id: u64 = 0u64
     pub enc_open: bool = false
+    pub enc_cfg: bloop.encode.EncoderConfig = bloop.encode.EncoderConfig {}
     pub cap_open: bool = false
     pub mode: u64 = 0u64
     pub w: u64 = 0u64
@@ -1215,6 +1216,7 @@ pub fn start_session(mut p: Pipeline, exe_dir: str, set: bloop.settings.Settings
             tune_vbr: cand.adapter_id == 0x10027550u64 && set.preset == 3u64 && set.bitrate_bps == 0u64 && vw * vh * fps <= 297216000u64,
             max_b_frames: 0u64, dxgi_index: cand.dxgi_index
         }
+        p.enc_cfg = cfg.clone()
         let erc = bloop.encode.enc_open(cfg)
         if erc >= 0 {
             p.backend = cand.backend
@@ -1240,6 +1242,7 @@ pub fn start_session(mut p: Pipeline, exe_dir: str, set: bloop.settings.Settings
                 tune_vbr: p.adapter_id == 0x10027550u64 && set.preset == 3u64 && set.bitrate_bps == 0u64 && vw * vh * fps <= 297216000u64,
                 max_b_frames: 0u64, dxgi_index: -1
             }
+            p.enc_cfg = cfg.clone()
             let erc = bloop.encode.enc_open(cfg)
             if erc >= 0 {
                 p.backend = b
@@ -1383,8 +1386,16 @@ pub fn stop_recording(mut p: Pipeline) -> (bool, str) needs { bloop.audio.AudioN
         let _c1 = bloop.encode.aac_close(tr.slot)
         let _o1 = bloop.encode.aac_open(tr.slot, tr.rate.to_u64(), tr.ch.to_u64(), AUDIO_BITRATE_BPS)
     }
+    let _ef = bloop.encode.enc_flush()
+    let _dv = drain_video(mut p)
     let _rp = release_pending(mut p)
     let mrc = bloop.encode.mux_close()
+    // Flushed encoder cannot accept new frames; reopen with the saved config
+    // so the next recording or replay does not hit AVERROR_EOF.
+    let _ec = bloop.encode.enc_close()
+    p.enc_open = false
+    let _eo = bloop.encode.enc_open(p.enc_cfg)
+    p.enc_open = true
     p.mode = 2u64
     if p.record_failed || p.record_origin < 0 {
         return (false, "Recording incomplete. Partial file kept.")
@@ -1479,11 +1490,19 @@ fn map_contains(map_old: Vec<u64>, old: u64) -> bool {
     false
 }
 
+fn clip_audio_accept(pkt: bloop.packet.Packet, origin48: i64, end48: i64) -> bool {
+    pkt.pts + pkt.duration > origin48 && pkt.pts < end48
+}
+
+fn clip_audio_rebase(ts: i64, origin48: i64) -> i64 {
+    if ts < origin48 { 0 } else { ts - origin48 }
+}
+
 fn new_stream_for(map_old: Vec<u64>, map_new: Vec<u64>, old: u64) -> u64 {
     for i in 0u64..map_old.len() {
         if map_old[i] == old { return map_new[i] }
     }
-    old
+    u64.MAX
 }
 
 pub fn save_replay(mut p: Pipeline, exe_dir: str, set: bloop.settings.Settings) -> (bool, str) needs { bloop.encode.BloopEncode, bloop.settings.BloopUtil, std.sys.Fs, bloop.capture.BloopCap, bloop.audio.AudioNative } {
@@ -1543,7 +1562,8 @@ fn write_clip(p: Pipeline, exe_dir: str, set: bloop.settings.Settings) -> (bool,
     for track in p.tracks {
         let present = false
         for i in start_idx..p.ring.packets.len() {
-            if p.ring.packets[i].stream == track.stream { present = true; break }
+            let c = p.ring.packets[i]
+            if c.stream == track.stream && clip_audio_accept(c.clone(), origin48, end48) { present = true; break }
         }
         if present {
             let label = audio_for_stream(p, track.stream)
@@ -1567,23 +1587,32 @@ fn write_clip(p: Pipeline, exe_dir: str, set: bloop.settings.Settings) -> (bool,
     let wrc: i32 = 0
     for i in start_idx..p.ring.packets.len() {
         let .Some(pkt0) = p.ring.packets.get_cloned(i) else { continue }
+        if pkt0.bytes.len() == 0u64 { continue }
         if pkt0.stream == 0u64 {
+            // Rebase video PTS on the same keyframe origin as audio; DTS keeps
+            // its encoder decode offset for strict monotonicity.
+            let vpts = pkt0.pts - first.pts
+            let vdts = pkt0.dts - origin_v_dts
+            if vpts < 0 || vdts < 0 { continue }
+            let safe_dts = if vdts > vpts { vpts } else { vdts }
             let q = bloop.packet.Packet {
                 bytes: pkt0.bytes.clone(),
-                pts: pkt0.pts - origin_v_dts,
-                dts: pkt0.dts - origin_v_dts,
+                pts: vpts,
+                dts: safe_dts,
                 duration: pkt0.duration,
                 key: pkt0.key,
                 stream: 0u64,
             }
             wrc = bloop.encode.mux_write_packet(q, vtb, dtb)
         } else {
-            if pkt0.pts < origin48 || pkt0.pts >= end48 {
+            if !clip_audio_accept(pkt0.clone(), origin48, end48) {
                 continue
             }
-            let apts = pkt0.pts - origin48
-            let adts = pkt0.dts - origin48
+            let apts = clip_audio_rebase(pkt0.pts, origin48)
+            let adts = clip_audio_rebase(pkt0.dts, origin48)
+            if adts > apts { adts = apts }
             let ns = new_stream_for(map_old.clone(), map_new.clone(), pkt0.stream)
+            if ns == u64.MAX { continue }
             let q = bloop.packet.Packet {
                 bytes: pkt0.bytes.clone(),
                 pts: apts,

@@ -1,9 +1,16 @@
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <string.h>
+#include <stdlib.h>
+#include "panels.h"
+#include "version.h"
 
 #define WM_BIND (WM_APP + 2)
 #define WM_TRAYICON (WM_APP + 1)
@@ -550,10 +557,13 @@ static int held_mods;
 
 static BOOL CALLBACK find_app(HWND hwnd, LPARAM unused) {
     (void)unused;
+    if (hwnd == g_hwnd || !IsWindowVisible(hwnd)) return TRUE;
     DWORD pid;
-    wchar_t title[32];
     GetWindowThreadProcessId(hwnd, &pid);
-    if (pid == GetCurrentProcessId() && GetWindowTextW(hwnd, title, 32) && !lstrcmpW(title,L"Bloop")) {
+    if (pid != GetCurrentProcessId()) return TRUE;
+    wchar_t cls[64], title[128];
+    if (GetClassNameW(hwnd, cls, 64) && !lstrcmpW(cls, L"BloodUiWindowClass") &&
+        GetWindowTextW(hwnd, title, 128) && !lstrcmpW(title, BLOOP_TITLE)) {
         capture_window = hwnd;
         return FALSE;
     }
@@ -598,17 +608,22 @@ int bloop_capture_cancel(void) {
     return 0;
 }
 
+static DWORD g_cap_started;
+
 int bloop_capture_begin(void) {
     bloop_capture_cancel();
+    // Hold the capture flag across re-arm so a global hotkey cannot fire an
+    // action between unhooking the old hook and installing the new one.
+    InterlockedExchange(&g_cap_state, 1);
     capture_window = NULL;
     EnumWindows(find_app, 0);
-    if (!capture_window) return -1;
+    if (!capture_window) { InterlockedExchange(&g_cap_state, 0); return -1; }
     held_mods = 0;
     DWORD tid = GetWindowThreadProcessId(capture_window, NULL);
-    if (!tid) return -2;
+    if (!tid) { InterlockedExchange(&g_cap_state, 0); return -2; }
     capture_hook = SetWindowsHookExW(WH_GETMESSAGE, capture_message, NULL, tid);
-    if (!capture_hook) return -3;
-    InterlockedExchange(&g_cap_state, 1);
+    if (!capture_hook) { InterlockedExchange(&g_cap_state, 0); return -3; }
+    g_cap_started = GetTickCount();
     return 0;
 }
 
@@ -616,9 +631,12 @@ int bloop_capture_poll(char *buf, size_t cap) {
     if (!buf || cap == 0) return -4;
     LONG st = InterlockedCompareExchange(&g_cap_state, 0, 0);
     if (st == 1) {
-        GUITHREADINFO info = {sizeof(info)};
-        if (GetGUIThreadInfo(GetWindowThreadProcessId(capture_window, NULL), &info) &&
-            info.hwndActive == capture_window) return 0;
+        if (GetTickCount() - g_cap_started > 15000) st = -1;
+        else {
+            GUITHREADINFO info = {sizeof(info)};
+            if (GetGUIThreadInfo(GetWindowThreadProcessId(capture_window, NULL), &info) &&
+                info.hwndActive == capture_window) return 0;
+        }
     }
     int result = st == 2 ? cap_format(buf, cap) : st == 4 ? -2 : -1;
     bloop_capture_cancel();
@@ -680,6 +698,31 @@ static BOOL unpack_runtime(wchar_t *dir) {
             return FALSE;
         }
     }
+
+    wchar_t lic[MAX_PATH];
+    wsprintfW(lic, L"%s\\licenses", dir);
+    if (real_dir(lic)) {
+        static const struct { int id; const wchar_t *name; } docs[] = {
+            {208, L"LICENSE.txt"}, {209, L"BLOOD-LICENSE.txt"},
+            {210, L"Cinzel-OFL.txt"}, {211, L"FFmpeg-LGPLv3.txt"}
+        };
+        for (int i = 0; i < 4; ++i) {
+            HRSRC res = FindResourceW(NULL, MAKEINTRESOURCEW(docs[i].id), RT_RCDATA);
+            if (!res) continue;
+            DWORD sz = SizeofResource(NULL, res);
+            const BYTE *data = LockResource(LoadResource(NULL, res));
+            if (!data || !sz) continue;
+            wsprintfW(path, L"%s\\%s", lic, docs[i].name);
+            if (identical(path, data, sz)) continue;
+            wsprintfW(tmp, L"%s\\tmp-%lu-%llu", lic, GetCurrentProcessId(), GetTickCount64());
+            HANDLE f = CreateFileW(tmp, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (f == INVALID_HANDLE_VALUE) continue;
+            DWORD written;
+            BOOL ok = WriteFile(f, data, sz, &written, NULL) && written == sz;
+            CloseHandle(f);
+            if (!ok || !identical(tmp, data, sz) || !MoveFileExW(tmp, path, MOVEFILE_REPLACE_EXISTING)) DeleteFileW(tmp);
+        }
+    }
     return TRUE;
 }
 
@@ -687,11 +730,11 @@ int bloop_exe_dir(char *buf, size_t cap, int interactive) {
     if (FindResourceW(NULL, MAKEINTRESOURCEW(201), RT_RCDATA)) {
         wchar_t dir[MAX_PATH];
         while (!unpack_runtime(dir)) {
-            if (!interactive || MessageBoxW(NULL,
+            if (!interactive || !bloop_panel(0,
+                L"Bloop media setup",
                 L"Bloop couldn't install or repair its bundled media files.\n\n"
                 L"Check free space and write access to %LOCALAPPDATA%\\Bloop\\Blood-v1. "
-                L"Close any other copy of Bloop, then choose Retry to repair offline.",
-                L"Bloop media setup", MB_RETRYCANCEL | MB_ICONWARNING) != IDRETRY) return -1;
+                L"Close any other copy of Bloop, then restart Bloop to repair offline.")) return -1;
         }
         int len = WideCharToMultiByte(CP_UTF8, 0, dir, -1, buf, (int)cap, NULL, NULL);
         for (int i = 0; i < len; i++) if (buf[i] == '\\') buf[i] = '/';
@@ -716,4 +759,167 @@ int bloop_exe_dir(char *buf, size_t cap, int interactive) {
         if (buf[i] == '\\') buf[i] = '/';
     }
     return wrote - 1;
+}
+
+static const unsigned char brand_font[] = {
+#embed "../assets/fonts/Cinzel-Bold.ttf"
+};
+static wchar_t g_font_path[MAX_PATH] = {0};
+
+static void cleanup_font(void) {
+    if (*g_font_path) DeleteFileW(g_font_path);
+}
+
+int bloop_font_path(char *buf, size_t cap) {
+    if (!buf || cap == 0) return -1;
+    if (!*g_font_path) {
+        wchar_t dir[MAX_PATH], path[MAX_PATH];
+        DWORD n = GetTempPathW(MAX_PATH, dir);
+        if (!n || n + 48 >= MAX_PATH) return -1;
+        wsprintfW(path, L"%lsbloop-%lu-font.ttf", dir, (unsigned long)GetCurrentProcessId());
+        HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, NULL);
+        if (f == INVALID_HANDLE_VALUE) {
+            DeleteFileW(path);
+            f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY, NULL);
+            if (f == INVALID_HANDLE_VALUE) return -1;
+        }
+        DWORD written = 0;
+        BOOL ok = WriteFile(f, brand_font, (DWORD)sizeof brand_font, &written, NULL) && written == sizeof brand_font;
+        CloseHandle(f);
+        if (!ok || !identical(path, brand_font, sizeof brand_font)) { DeleteFileW(path); return -1; }
+        lstrcpyW(g_font_path, path);
+        atexit(cleanup_font);
+    }
+    int len = WideCharToMultiByte(CP_UTF8, 0, g_font_path, -1, buf, (int)cap, NULL, NULL);
+    if (len <= 0) return -1;
+    for (int i = 0; i < len; i++) if (buf[i] == '\\') buf[i] = '/';
+    return len - 1;
+}
+
+int bloop_icon_rgba(unsigned char *out, size_t cap) {
+    if (!out || cap < (size_t)32 * 32 * 4) return -1;
+    HMODULE hinst = GetModuleHandleW(NULL);
+    HICON icon = (HICON)LoadImageW(hinst, MAKEINTRESOURCEW(101), IMAGE_ICON, 32, 32, 0);
+    if (!icon) return -1;
+    HDC dc = GetDC(NULL);
+    HDC mem = CreateCompatibleDC(dc);
+    BITMAPINFO bi;
+    memset(&bi, 0, sizeof(bi));
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = 32;
+    bi.bmiHeader.biHeight = -32;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    void *bits = NULL;
+    HBITMAP dib = CreateDIBSection(mem, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    HBITMAP old = dib ? (HBITMAP)SelectObject(mem, dib) : NULL;
+    BOOL ok = FALSE;
+    if (dib && bits) {
+        memset(bits, 0, 32 * 32 * 4);
+        ok = DrawIconEx(mem, 0, 0, icon, 32, 32, 0, NULL, DI_NORMAL);
+        if (ok) {
+            const unsigned char *p = (const unsigned char *)bits;
+            for (int i = 0; i < 32 * 32; i++) {
+                out[i * 4 + 0] = p[i * 4 + 2];
+                out[i * 4 + 1] = p[i * 4 + 1];
+                out[i * 4 + 2] = p[i * 4 + 0];
+                out[i * 4 + 3] = p[i * 4 + 3];
+            }
+        }
+    }
+    if (old) SelectObject(mem, old);
+    if (dib) DeleteObject(dib);
+    DeleteDC(mem);
+    ReleaseDC(NULL, dc);
+    DestroyIcon(icon);
+    return ok ? 0 : -1;
+}
+
+enum {
+    BLOOP_M_SHOT = 1, BLOOP_M_REC, BLOOP_M_CLIP, BLOOP_M_QUIT,
+    BLOOP_M_ADV, BLOOP_M_REDO, BLOOP_M_REPAIR,
+    BLOOP_M_DARK, BLOOP_M_LIGHT, BLOOP_M_DETAIL,
+    BLOOP_M_ABOUT, BLOOP_M_HOME
+};
+
+static void menu_item(HMENU m, int id, const wchar_t *label, int enabled, int checked) {
+    UINT flags = MF_STRING | (enabled ? MF_ENABLED : MF_GRAYED) | (checked ? MF_CHECKED : 0);
+    AppendMenuW(m, flags, (UINT_PTR)id, label);
+}
+
+int bloop_menu_popup(int menu, int state) {
+    if (menu < 1 || menu > 4) return 0;
+    HWND owner = GetForegroundWindow();
+    if (!owner || !IsWindow(owner)) owner = FindWindowW(NULL, BLOOP_TITLE);
+    if (!owner || !IsWindow(owner)) return 0;
+    HMENU h = CreatePopupMenu();
+    if (!h) return 0;
+    int dark = (state & 4) != 0;
+    int recording = (state & 16) != 0;
+    if (menu == 1) {
+        menu_item(h, BLOOP_M_SHOT, L"Screenshot", 1, 0);
+        menu_item(h, BLOOP_M_REC, recording ? L"Stop recording" : L"Start recording", 1, 0);
+        menu_item(h, BLOOP_M_CLIP, L"Save clip", 1, 0);
+        AppendMenuW(h, MF_SEPARATOR, 0, NULL);
+        menu_item(h, BLOOP_M_QUIT, L"Quit", 1, 0);
+    } else if (menu == 2) {
+        menu_item(h, BLOOP_M_ADV, L"Advanced settings", 1, 0);
+        menu_item(h, BLOOP_M_REDO, L"Redo setup", 1, 0);
+        menu_item(h, BLOOP_M_REPAIR, L"Repair media files", (state & 2) == 0, 0);
+    } else if (menu == 3) {
+        menu_item(h, BLOOP_M_DARK, L"Dark theme", 1, dark);
+        menu_item(h, BLOOP_M_LIGHT, L"Light theme", 1, !dark);
+        AppendMenuW(h, MF_SEPARATOR, 0, NULL);
+        menu_item(h, BLOOP_M_DETAIL, L"Show diagnostics", 1, (state & 8) != 0);
+    } else {
+        menu_item(h, BLOOP_M_ABOUT, L"About Bloop", 1, 0);
+        menu_item(h, BLOOP_M_HOME, L"github.com/nathwn12", 1, 0);
+    }
+    POINT pt;
+    POINT org = {0, 0};
+    RECT cr;
+    if (!GetCursorPos(&pt)) pt = (POINT){0, 0};
+    UINT dpi = GetDpiForWindow(owner);
+    if (!dpi) dpi = 96;
+    int bar_h = MulDiv(72, (int)dpi, 96), menu_w = MulDiv(224, (int)dpi, 96);
+    if (GetClientRect(owner, &cr) && ClientToScreen(owner, &org)) pt.y = org.y + bar_h;
+    else { RECT wr; if (GetWindowRect(owner, &wr)) { pt.x = wr.left + 12; pt.y = wr.top + MulDiv(96, (int)dpi, 96); } }
+    MONITORINFO mi;
+    memset(&mi, 0, sizeof(mi));
+    mi.cbSize = sizeof(mi);
+    if (GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi)) {
+        if (pt.x + menu_w > mi.rcWork.right) pt.x = mi.rcWork.right - menu_w - 4;
+        if (pt.x < mi.rcWork.left) pt.x = mi.rcWork.left;
+        if (pt.y + MulDiv(220, (int)dpi, 96) > mi.rcWork.bottom && org.y > 0) pt.y = org.y + 4;
+    }
+    int cmd = (int)TrackPopupMenuEx(h, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_NONOTIFY,
+                                    pt.x, pt.y, owner, NULL);
+    DestroyMenu(h);
+    return cmd;
+}
+
+extern uint64_t bloop_window(void);
+
+static const wchar_t *about_text(void) {
+    return L"Bloop " BLOOP_VERSION_W L" \u00B7 Continuous replay, recording and screenshots\n\n"
+        L"Created by:\t@nathwn12\n"
+        L"GitHub:\tgithub.com/nathwn12\n"
+        L"License:\tMIT License \u00B7 \u00A9 2026 nathwn12\n\n"
+        L"Blood:\t\u00A9 2026 Anomaly \u00B7 MIT License\n"
+        L"Cinzel:\tSIL Open Font License 1.1\n"
+        L"FFmpeg:\tLGPL v3+";
+}
+
+int bloop_about(void) {
+    return bloop_panel(bloop_window(), L"About Bloop", about_text());
+}
+
+int bloop_about_shot(const wchar_t *path) {
+    return panel_run((HWND)(uintptr_t)bloop_window(), L"About Bloop", about_text(), path);
+}
+
+int bloop_open_home(void) {
+    HINSTANCE r = ShellExecuteW(NULL, L"open", L"https://github.com/nathwn12/bloop", NULL, NULL, SW_SHOWNORMAL);
+    return (INT_PTR)r > 32 ? 0 : -1;
 }

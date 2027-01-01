@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <wctype.h>
 #include <wchar.h>
+#include "version.h"
 
 static int utf8_to_wide(const char *s, wchar_t *out, int cap) {
     int r = MultiByteToWideChar(CP_UTF8, 0, s, -1, out, cap);
@@ -258,7 +259,8 @@ int bloop_single_instance(int startup) {
 }
 
 int bloop_ui_show(void) {
-    HWND w = FindWindowW(NULL, L"Bloop");
+    HWND w = FindWindowW(NULL, BLOOP_TITLE);
+    if (!w) w = FindWindowW(L"BloodUiWindowClass", NULL);
     if (!w) return 0;
     ShowWindow(w, IsIconic(w) ? SW_RESTORE : SW_SHOW);
     BringWindowToTop(w);

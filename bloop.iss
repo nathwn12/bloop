@@ -34,6 +34,10 @@ UninstallAppRunningError=%1 is running. Finish recording and quit Bloop from the
 
 [Files]
 Source: "{#Payload}"; DestDir: "{app}"; DestName: "bloop.exe"; Flags: ignoreversion
+Source: "LICENSE"; DestDir: "{app}\licenses"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "BLOOD-LICENSE.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "assets\fonts\Cinzel-OFL.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "runtime\LICENSE.txt"; DestDir: "{app}\licenses"; DestName: "FFmpeg-LGPLv3.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\Bloop"; Filename: "{app}\bloop.exe"; WorkingDir: "{app}"

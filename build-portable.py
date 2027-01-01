@@ -14,6 +14,7 @@ VERSION = (0, 1, 0, 0)
 DEVELOPER = "nathwn12"
 
 
+
 def _wstr(s):
     return (s + "\0").encode("utf-16-le")
 
@@ -52,7 +53,33 @@ def make_version_info():
                      _vs_block("VarFileInfo", 0, b"", trans))
 
 
+
+def check_version():
+    pkg = (ROOT / "package.blood").read_text(encoding="utf-8")
+    m = re.search(r'version:\s*"([0-9]+\.[0-9]+\.[0-9]+)"', pkg)
+    if not m:
+        raise ValueError("Cannot read version from package.blood")
+    ver = m.group(1)
+    iss = (ROOT / "bloop.iss").read_text(encoding="utf-8")
+    if f"AppVersion={ver}" not in iss or f"VersionInfoVersion={ver}.0" not in iss:
+        raise ValueError("bloop.iss version does not match package.blood")
+    main = (ROOT / "main.blood").read_text(encoding="utf-8")
+    if f'pub const VERSION: str = "{ver}"' not in main:
+        raise ValueError("main.blood VERSION does not match package.blood")
+    parts = ver.split(".")
+    macro = "#pragma once\n"
+    macro += f'#define BLOOP_VERSION "{ver}"\n'
+    macro += f'#define BLOOP_VERSION_W L"{ver}"\n'
+    macro += f'#define BLOOP_TITLE L"Bloop {ver}"\n'
+    macro += f"#define BLOOP_VER_MAJOR {parts[0]}\n#define BLOOP_VER_MINOR {parts[1]}\n#define BLOOP_VER_PATCH {parts[2]}\n"
+    hdr = ROOT / "native" / "version.h"
+    if not hdr.exists() or hdr.read_text(encoding="utf-8") != macro:
+        hdr.write_text(macro, encoding="utf-8")
+    return tuple(int(p) for p in parts)
+
 def embed_icon(exe):
+    global VERSION
+    VERSION = check_version() + (0,)
     ico = (ROOT / "native" / "bloop.ico").read_bytes()
     count = struct.unpack_from("<H", ico, 4)[0]
     lib = ct.WinDLL("kernel32", use_last_error=True)
@@ -88,6 +115,9 @@ def embed_icon(exe):
                 raise ValueError(f"Runtime hash mismatch for {name}")
             put(10, rid, data)
         put(10, 207, (ROOT / "runtime/.provisioned").read_bytes())
+        for rid, rel in ((208, "LICENSE"), (209, "BLOOD-LICENSE.txt"),
+                         (210, "assets/fonts/Cinzel-OFL.txt"), (211, "runtime/LICENSE.txt")):
+            put(10, rid, (ROOT / rel).read_bytes())
         put(16, 1, make_version_info())
     except BaseException:
         end(handle, True)
@@ -142,10 +172,13 @@ def migrate_startup(target):
 
 
 def publish(exe):
-    target = Path.home() / "Desktop/bloop.exe"
+    desktop = Path.home() / "Desktop"
+    folder = desktop / "bloop"
+    folder.mkdir(exist_ok=True)
+    target = folder / "bloop.exe"
     if any(p.is_symlink() or getattr(p, "is_junction", lambda: False)()
-           for p in (target.parent, target)):
-        raise RuntimeError("Refusing redirected Desktop or executable")
+           for p in (desktop, folder, target)):
+        raise RuntimeError("Refusing redirected Desktop, folder or executable")
     kernel = ct.WinDLL("kernel32", use_last_error=True)
     kernel.CreateMutexW.restype = ct.c_void_p
     kernel.CloseHandle.argtypes = [ct.c_void_p]

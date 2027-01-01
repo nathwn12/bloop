@@ -1,16 +1,17 @@
 # Bloop 0.1.0
 
-Windows x64 release candidate (HEAD `b9da010`, baseline tag `baseline-89074a5`).
+Windows x64 release candidate.
 
 Bloop is a tray recorder with continuous replay, manual recording, and screenshots. Closing the main window keeps replay active; use the tray menu to open settings or quit.
 
 ## Highlights
 
+- **Native chrome and dark About panel**: removes the default Win32 caption and replaces it with an integrated 36 px brand row (Bloop icon, Cinzel Bold wordmark, clickable `v0.1.0` version pill, native caption buttons) plus a flat 30 px File / Action / View / Help menubar, dark DWM/Mica, native drag/resize, window title `Bloop 0.1.0`, and a custom dark About panel crediting nathwn12, Blood, Cinzel and FFmpeg.
 - **Continuous replay + Record / Clip / Screenshot** from the tray or configurable hotkeys (`Ctrl+F9` Screenshot, `Ctrl+F10` Record, `Ctrl+F12` Clip). Quit Bloop from the tray before installing, updating, or uninstalling.
 - **Hardware video encoding**: enumerates all physical DXGI adapters (discrete GPUs, APUs, integrated graphics; software adapters excluded), ranks capability, and binds a specific GPU to AV1 -> HEVC -> H.264 via AMD AMF, NVIDIA NVENC, or Intel QSV. RDNA4 preset/VBR tuning and aspect-ratio-preserving resolution presets.
 - **MP4 only**: hybrid-fragmented MP4 where supported, fragmented MP4 fallback. MKV has been removed.
 - **Uniform audio policy**: one setting for every track — 128 kb/s target (Opus VBR), 48 kHz stereo. First track is the playback mix; the microphone is always on as a separate track. Game mode switches from mic + all PC audio to mic + Discord + game.
-- **Installer and portable editions**: lowercase `bloop-setup.exe` and `bloop.exe` on the Desktop. Per-user install, Desktop and Start Menu shortcuts, autostart migration, and uninstall that preserves user data and the runtime cache. Both editions share settings and runtime under `%LOCALAPPDATA%\Bloop\Blood-v1`.
+- **Installer and portable editions**: lowercase `bloop-setup.exe` and `bloop.exe` in `%USERPROFILE%\Desktop\bloop\`. Unset hotkey buttons (`Screenshot (unset)`, `Record (unset)`, `Clip (unset)`) enter shortcut-capture mode on first click instead of firing the action. Per-user install, Desktop and Start Menu shortcuts, autostart migration, and uninstall that preserves user data and the runtime cache. Both editions share settings and runtime under `%LOCALAPPDATA%\Bloop\Blood-v1`.
 - **Offline runtime self-repair**: bundled FFmpeg `n9.1-70-g8012bd6348` LGPL shared DLLs are SHA-256 verified at startup and repaired if missing or damaged.
 
 ## Install and usage
@@ -51,9 +52,19 @@ Settings file: `bloop-settings.json` in the shared data directory (legacy `setti
 | Microphone | Always on, separate track; separate tracks increase file size |
 | Game mode | Off: mic + all PC audio. On: mic + Discord + game |
 
+## Published candidates (measured)
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `bloop.exe` (portable) | 128101888 | `3f9b847f891a116efc5b677469714dbd822008eedaa61296019325c29e7f62dd` |
+| `bloop-setup.exe` (installer) | 49536071 | `05191538de84da2400e62c11e25c23e83069c76007e690ac5cb81cd33229f30c` |
+
+Both files are on the Desktop and match the values verified in the final test pass.
+
 ## Verification status
 
 **Verified in this build**
+- Shortcut capture works with the versioned window title; unset main buttons enter shortcut-capture mode instead of firing an action. Pending actions use a bitmask and global hotkeys poll independently of tray actions. Video encoder flush on stop plus destination-timebase mux timestamp validation keep video frame count and duration intact (125 frames / 4.17 s in a 4 s record proof).
 - Blood `0.0.30` toolchain, FFmpeg `n9.1-70-g8012bd6348` (pinned LGPL shared runtime), Inno Setup `7.1.1`.
 - 22/22 unit tests passing.
 - Staged build and runtime validation: GUI subsystem, embedded icon, clean extraction, and SHA-256 repair of missing/corrupt runtime DLLs; installer payload uses that validated portable executable.
@@ -79,13 +90,14 @@ From the repository root in PowerShell, with Windows x64, Blood `0.0.30`, Python
 ```powershell
 blood test
 python -B build-portable.py
-& "${env:ProgramFiles}\Inno Setup 7\ISCC.exe" "/DPayload=$HOME/Desktop/bloop.exe" "/O$HOME/Desktop" bloop.iss
+& "${env:ProgramFiles}\Inno Setup 7\ISCC.exe" "/DPayload=$HOME/Desktop/bloop/bloop.exe" "/O$HOME/Desktop/bloop" bloop.iss
 ```
 
-Stop on any failure. `build-portable.py` checks the icon, GUI subsystem, clean extraction, and damaged runtime repair before replacing the Desktop copy; set `BLOOP_BUILD_TEMP` to override the scratch location.
+Both editions land in `%USERPROFILE%\Desktop\bloop\`. Stop on any failure. `build-portable.py` checks the icon, GUI subsystem, clean extraction, and damaged runtime repair before replacing the Desktop copy; set `BLOOP_BUILD_TEMP` to override the scratch location.
 
 ## License and redistribution
 
 - FFmpeg shared DLLs (`avcodec-63`, `avformat-63`, `avutil-61`, `swscale-10`, `swresample-7`) are LGPL v3 or later; `runtime/LICENSE.txt` is the LGPLv3 text at FFmpeg commit `8012bd6348`.
 - External redistribution also requires the GPLv3 text (§4(b)), prominent FFmpeg attribution, and the exact source/configure/third-party-library offer for pinned build `n9.1-70-g8012bd6348` (see https://ffmpeg.org/legal.html and https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/latest). The runtime self-repair currently restores pinned DLLs; confirm this satisfies LGPLv3 relinking obligations before public release.
 - Bloop itself is MIT licensed, Copyright (c) 2026 nathwn12 ([LICENSE](LICENSE)); the bundled FFmpeg libraries remain under their own LGPL v3+ terms.
+- Distributed notices: `LICENSE` (Bloop MIT), `BLOOD-LICENSE.txt` (Blood MIT, © 2026 Anomaly), `assets/fonts/Cinzel-OFL.txt` (Cinzel, SIL OFL 1.1), and `runtime/LICENSE.txt` (FFmpeg LGPLv3 at commit `8012bd6348`). The portable edition extracts these to `%LOCALAPPDATA%\Bloop\Blood-v1\licenses`; the installer places them in `{app}\licenses`.

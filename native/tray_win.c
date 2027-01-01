@@ -704,9 +704,10 @@ static BOOL unpack_runtime(wchar_t *dir) {
     if (real_dir(lic)) {
         static const struct { int id; const wchar_t *name; } docs[] = {
             {208, L"LICENSE.txt"}, {209, L"BLOOD-LICENSE.txt"},
-            {210, L"Cinzel-OFL.txt"}, {211, L"FFmpeg-LGPLv3.txt"}
+            {210, L"Cinzel-OFL.txt"}, {211, L"FFmpeg-LGPLv3.txt"},
+            {212, L"GPLv3.txt"}, {213, L"FFmpeg-NOTICE.md"}
         };
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 6; ++i) {
             HRSRC res = FindResourceW(NULL, MAKEINTRESOURCEW(docs[i].id), RT_RCDATA);
             if (!res) continue;
             DWORD sz = SizeofResource(NULL, res);

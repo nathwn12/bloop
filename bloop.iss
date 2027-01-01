@@ -38,6 +38,8 @@ Source: "LICENSE"; DestDir: "{app}\licenses"; DestName: "LICENSE.txt"; Flags: ig
 Source: "BLOOD-LICENSE.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "assets\fonts\Cinzel-OFL.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "runtime\LICENSE.txt"; DestDir: "{app}\licenses"; DestName: "FFmpeg-LGPLv3.txt"; Flags: ignoreversion
+Source: "GPLv3.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "FFmpeg-NOTICE.md"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\Bloop"; Filename: "{app}\bloop.exe"; WorkingDir: "{app}"

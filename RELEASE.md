@@ -12,7 +12,7 @@ GitHub repo `https://github.com/nathwn12/bloop` is public and `main` is pushed. 
 - [x] Visual check of the native chrome (WS_CAPTION removed): single integrated 36 px brand row (icon, Cinzel wordmark, `v0.1.0` pill, custom caption buttons), compact non-stretched buttons, 440x620 initial size, window title `Bloop 0.1.0`.
 - [x] Visual check of the simple dark About dialog (Bloop / nathwn12 / MIT / Blood / Cinzel / FFmpeg credits) against the main window.
 - [x] Full harness suite passing against the published portable (ground truth, probe, record, game record, replay, clean decode).
-- [x] Attribution and license hygiene: MIT `LICENSE`, `BLOOD-LICENSE.txt`, `assets/fonts/Cinzel-OFL.txt`, FFmpeg LGPLv3 `runtime/LICENSE.txt`, no private paths or secrets in tracked files; all four notices distributed with both editions.
+- [x] Attribution and license hygiene: MIT `LICENSE`, `BLOOD-LICENSE.txt`, `assets/fonts/Cinzel-OFL.txt`, FFmpeg LGPLv3 `runtime/LICENSE.txt`, no private paths or secrets in tracked files; all four v0.1.0 notices distributed with both editions (current source adds `GPLv3.txt` and `FFmpeg-NOTICE.md`; see post-publication item).
 - [x] Single version source of truth in `package.blood` verified by `build-portable.py` against `main.blood`, `bloop.iss` and generated `native/version.h`.
 - [x] `RELEASE-NOTES.md` records the exact measured SHA-256 and byte sizes of the published candidates.
 
@@ -32,7 +32,7 @@ Both files are in `%USERPROFILE%\Desktop\bloop\` and match `RELEASE-NOTES.md`:
 - [x] Tag `v0.1.0` and GitHub Release created (published at https://github.com/nathwn12/bloop/releases/tag/v0.1.0).
 - [x] Tracked large binaries decision: keep `runtime/*.dll` (~125.8 MB, including 96.3 MB `avcodec-63.dll`) and 156 `vendor/ffmpeg` files committed in public history for reproducible offline builds; clone size accepted.
 - [x] FFmpeg LGPL v3+ compliance package in repo and v0.1.0 release description: [GPLv3.txt](GPLv3.txt) (§4(b)), [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) (prominent attribution, exact configure line for `n9.1-70-g8012bd6348`, three-year written source offer, relinking guidance).
-- [ ] Next rebuild: embed [GPLv3.txt](GPLv3.txt) and [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) in both installer and portable notice sets (v0.1.0 binaries ship the original four notices).
+- [x] Next rebuild embedding complete in source and verified in a local temp build on 2027-01-02: [GPLv3.txt](GPLv3.txt) and [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) are embedded as runtime resources 212/213 and provisioned by portable first-run alongside the original four notices; the installer includes all six in `{app}\licenses`. Published v0.1.0 assets remain unchanged and still ship the original four notices until a fresh rebuild is published.
 - [x] Note the unsigned-executable SmartScreen warning on first run (code signing is not configured); documented in README.md and RELEASE-NOTES.md.
 - [ ] Hardware-validate NVIDIA NVENC, Intel QSV and APU encoding paths on target machines; current verified encoding evidence is AMD AMF only.
 - [x] Owner-approved `v0.1.0` GitHub Release published 2027-01-01; live local testing on additional hardware remains open (see hardware-validate item).

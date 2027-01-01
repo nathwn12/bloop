@@ -12,6 +12,14 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 VERSION = (0, 1, 0, 0)
 DEVELOPER = "nathwn12"
+NOTICE_RESOURCES = (
+    (208, "LICENSE", "LICENSE.txt"),
+    (209, "BLOOD-LICENSE.txt", "BLOOD-LICENSE.txt"),
+    (210, "assets/fonts/Cinzel-OFL.txt", "Cinzel-OFL.txt"),
+    (211, "runtime/LICENSE.txt", "FFmpeg-LGPLv3.txt"),
+    (212, "GPLv3.txt", "GPLv3.txt"),
+    (213, "FFmpeg-NOTICE.md", "FFmpeg-NOTICE.md"),
+)
 
 
 
@@ -115,8 +123,7 @@ def embed_icon(exe):
                 raise ValueError(f"Runtime hash mismatch for {name}")
             put(10, rid, data)
         put(10, 207, (ROOT / "runtime/.provisioned").read_bytes())
-        for rid, rel in ((208, "LICENSE"), (209, "BLOOD-LICENSE.txt"),
-                         (210, "assets/fonts/Cinzel-OFL.txt"), (211, "runtime/LICENSE.txt")):
+        for rid, rel, _ in NOTICE_RESOURCES:
             put(10, rid, (ROOT / rel).read_bytes())
         put(16, 1, make_version_info())
     except BaseException:
@@ -145,6 +152,11 @@ def validate(exe, stage):
         if b"verify_ok=true all 6 files sha256 verified" not in check.stdout:
             raise RuntimeError("Runtime probe failed")
     probe()
+    licenses = profile / "Bloop/Blood-v1/licenses"
+    for _, rel, name in NOTICE_RESOURCES:
+        dest = licenses / name
+        if not dest.is_file() or dest.read_bytes() != (ROOT / rel).read_bytes():
+            raise RuntimeError(f"Missing or mismatched notice {name}")
     dll = profile / "Bloop/Blood-v1/runtime/swscale-10.dll"
     expected = hashlib.sha256(dll.read_bytes()).digest()
     dll.unlink()

@@ -132,7 +132,9 @@ See [PUBLISH.md](PUBLISH.md) for details and [RELEASE.md](RELEASE.md) for the re
 | **Blood** (UI/toolchain) | MIT, Copyright (c) 2026 Anomaly | [BLOOD-LICENSE.txt](BLOOD-LICENSE.txt) |
 | **Cinzel Bold** (wordmark) | SIL Open Font License 1.1 | [assets/fonts/Cinzel-OFL.txt](assets/fonts/Cinzel-OFL.txt) |
 | **FFmpeg** shared libraries | LGPL v3 or later | [runtime/LICENSE.txt](runtime/LICENSE.txt) |
+| **FFmpeg** GPLv3 compliance text | GPLv3 (§4(b)) | [GPLv3.txt](GPLv3.txt) |
+| **FFmpeg** attribution and source offer | Notice | [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) |
 
-Four notices are embedded in the v0.1.0 editions: under `%LOCALAPPDATA%\Bloop\Blood-v1\licenses` for portable, and `{app}\licenses` for the installer. [GPLv3.txt](GPLv3.txt) (§4(b)) and [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) provide the GPLv3 text, prominent FFmpeg attribution, exact configure line, three-year written source offer and relinking guidance for FFmpeg `n9.1-70-g8012bd6348`; see [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).
+Six notices are embedded in current source builds: under `%LOCALAPPDATA%\Bloop\Blood-v1\licenses` for portable, and `{app}\licenses` for the installer. The published v0.1.0 binaries ship the original four notices; [GPLv3.txt](GPLv3.txt) (§4(b)) and [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) are included by the next rebuild and provide the GPLv3 text, prominent FFmpeg attribution, exact configure line, three-year written source offer and relinking guidance for FFmpeg `n9.1-70-g8012bd6348`; see [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).
 
 Developed by [@nathwn12](https://github.com/nathwn12).

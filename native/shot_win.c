@@ -111,17 +111,22 @@ static int png_write(const wchar_t *path, int w, int h, const unsigned char *bgr
     return ok;
 }
 
-int bloop_capture_png(uint64_t hwnd, const wchar_t *path) {
+static int capture_impl(uint64_t hwnd, const wchar_t *path, int want_w, int want_h) {
     HWND w = (HWND)(uintptr_t)hwnd;
     if (!w || !IsWindow(w) || !path || !*path) return 0;
     RECT wr, cr;
-    POINT org = {0, 0};
-    if (!GetWindowRect(w, &wr) || !GetClientRect(w, &cr) || !ClientToScreen(w, &org)) return 0;
+    if (!GetWindowRect(w, &wr) || !GetClientRect(w, &cr)) return 0;
     int ww = wr.right - wr.left, wh = wr.bottom - wr.top;
     int cw = cr.right - cr.left, ch = cr.bottom - cr.top;
-    int ox = org.x - wr.left, oy = org.y - wr.top;
     if (ww <= 0 || wh <= 0 || cw <= 0 || ch <= 0) return 0;
-    if (ox < 0 || oy < 0 || ox + cw > ww || oy + ch > wh) { ox = 0; oy = 0; cw = ww; ch = wh; }
+    // PrintWindow on the offscreen DWM window places the client surface at
+    // (0,0) of the captured frame; WS_THICKFRAME adds an invisible resize
+    // gutter on the right/bottom. Always crop to exact client bounds.
+    int ox = 0, oy = 0;
+    if (cw > ww) cw = ww;
+    if (ch > wh) ch = wh;
+    if (want_w > 0 && cw > want_w) cw = want_w;
+    if (want_h > 0 && ch > want_h) ch = want_h;
     HDC screen = GetDC(NULL);
     HDC mem = CreateCompatibleDC(screen);
     BITMAPINFO bi;
@@ -152,6 +157,10 @@ int bloop_capture_png(uint64_t hwnd, const wchar_t *path) {
     return result;
 }
 
+int bloop_capture_png(uint64_t hwnd, const wchar_t *path) {
+    return capture_impl(hwnd, path, 0, 0);
+}
+
 int bloop_shot_prepare(uint64_t hwnd) {
     extern int bloop_caption_no_center(uint64_t hwnd, int height, int buttons, int menus);
     extern int bloop_chrome(uint64_t hwnd);
@@ -172,5 +181,5 @@ int bloop_shot_main(uint64_t hwnd, const wchar_t *dir) {
     wchar_t path[MAX_PATH];
     if (swprintf(path, MAX_PATH, L"%ls\\screenshot.png", dir) < 0) return 0;
     Sleep(150);
-    return bloop_capture_png(hwnd, path);
+    return capture_impl(hwnd, path, 440, 620);
 }

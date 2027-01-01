@@ -1,0 +1,91 @@
+# Bloop 0.1.0
+
+Private Windows x64 test build (HEAD `89074a5`, baseline tag `baseline-89074a5`). Not published externally.
+
+Bloop is a tray recorder with continuous replay, manual recording, and screenshots. Closing the main window keeps replay active; use the tray menu to open settings or quit.
+
+## Highlights
+
+- **Continuous replay + Record / Clip / Screenshot** from the tray or configurable hotkeys (`Ctrl+F9` Screenshot, `Ctrl+F10` Record, `Ctrl+F12` Clip). Quit Bloop from the tray before installing, updating, or uninstalling.
+- **Hardware video encoding**: enumerates all physical DXGI adapters (discrete GPUs, APUs, integrated graphics; software adapters excluded), ranks capability, and binds a specific GPU to AV1 -> HEVC -> H.264 via AMD AMF, NVIDIA NVENC, or Intel QSV. RDNA4 preset/VBR tuning and aspect-ratio-preserving resolution presets.
+- **MP4 only**: hybrid-fragmented MP4 where supported, fragmented MP4 fallback. MKV has been removed.
+- **Uniform audio policy**: one setting for every track — 128 kb/s target (Opus VBR), 48 kHz stereo. First track is the playback mix; the microphone is always on as a separate track. Game mode switches from mic + all PC audio to mic + Discord + game.
+- **Installer and portable editions**: lowercase `bloop-setup.exe` and `bloop.exe` on the Desktop. Per-user install, Desktop and Start Menu shortcuts, autostart migration, and uninstall that preserves user data and the runtime cache. Both editions share settings and runtime under `%LOCALAPPDATA%\Bloop\Blood-v1`.
+- **Offline runtime self-repair**: bundled FFmpeg `n9.1-70-g8012bd6348` LGPL shared DLLs are SHA-256 verified at startup and repaired if missing or damaged.
+
+## Install and usage
+
+1. Quit any running Bloop instance from the tray (single-instance mutex `BloopSingleInstance` blocks install/update while running).
+2. Choose one:
+   - **Installer**: run `%USERPROFILE%\Desktop\bloop-setup.exe`. Installs per user to `%LOCALAPPDATA%\Programs\Bloop`, creates Desktop and Start Menu shortcuts. Uninstall removes only the installed copy's `HKCU\...\Run\Bloop` autostart command; settings, recordings, and the runtime cache survive.
+   - **Portable**: run `%USERPROFILE%\Desktop\bloop.exe` directly. On first launch it provisions the verified FFmpeg runtime into `%LOCALAPPDATA%\Bloop\Blood-v1\runtime`.
+3. Complete first-run setup (save folder, hotkeys, theme, audio mode). Replay starts automatically when capture is ready; closing the window keeps replay running.
+4. Use tray buttons or the configured hotkeys for Screenshot, Record (toggle), and Clip (save replay). Advanced settings expose resolution (Native/720p/1080p/1440p), FPS (30/60), bitrate (0 = auto), encoder preset, hotkeys, game mode, autostart, and theme.
+5. If media files are reported missing, use **Repair media files** in the UI or restart Bloop; the embedded pinned runtime is re-provisioned with SHA-256 verification.
+
+Settings file: `bloop-settings.json` in the shared data directory (legacy `settings.json` is migrated on save). Runtime: `%LOCALAPPDATA%\Bloop\Blood-v1\runtime`.
+
+## Encoding policy
+
+### Video
+
+| Item | Policy |
+| --- | --- |
+| Adapter selection | Enumerate physical DXGI adapters, exclude software, rank capability; prefer the capture vendor within each codec tier |
+| Codec order | AV1 -> HEVC -> H.264 |
+| Encoders | AMD AMF, NVIDIA NVENC, Intel QSV, bound to a specific adapter index |
+| Auto bitrate | `8 Mbps x (width x height x fps) / (1920 x 1080 x 30)`, scaled by codec efficiency: AV1 60%, HEVC 80%, H.264 100%; clamped to 1-60 Mbps |
+| Manual bitrate | Non-zero Mbps value in Advanced settings overrides auto |
+| Resolution / FPS | Native, 720p, 1080p, 1440p (aspect-preserving); 30 or 60 fps |
+| Tuning | RDNA4 preset and VBR tuning on the matched adapter with Auto preset, auto bitrate, and `pixels x fps <= 297,216,000` |
+| Container | Hybrid-fragmented MP4; fragmented MP4 fallback (`frag_keyframe+empty_moov+default_base_moof+delay_moov`). No MKV |
+| CPU fallback | None — no software video encoder fallback |
+
+### Audio
+
+| Item | Policy |
+| --- | --- |
+| Uniform setting (all tracks) | 128 kb/s target, 48 kHz stereo |
+| Codec preference | `libopus` (VBR) -> AAC -> MP3 -> PCM_F32LE, gated by MP4 muxer support |
+| Track 1 | Playback mix |
+| Microphone | Always on, separate track; separate tracks increase file size |
+| Game mode | Off: mic + all PC audio. On: mic + Discord + game |
+
+## Verification status
+
+**Verified in this build**
+- Blood `0.0.30` toolchain, FFmpeg `n9.1-70-g8012bd6348` (pinned LGPL shared runtime), Inno Setup `7.1.1`.
+- 22/22 unit tests passing.
+- Staged build and runtime validation: GUI subsystem, embedded icon, clean extraction, and SHA-256 repair of missing/corrupt runtime DLLs; installer payload uses that validated portable executable.
+- Explicit AMF binding probe; harness ground-truth, probe, record, game, and replay checks passing.
+
+**Implemented but not hardware-validated**
+- NVIDIA NVENC, Intel QSV, and APU encoding paths are implemented but need real hardware testing. All verified encoding evidence comes from the AMD AMF development host; no claims are made for other vendors. Hybrid-laptop vendor preference follows the DXGI capture adapter.
+
+## Known limitations
+
+- Opus VBR targeting 128 kb/s typically measures ~85-135 kb/s depending on signal.
+- The first Mix audio track ends roughly 90-145 ms before the video track (tail silence).
+- A benign `[libopus] 1 frames left in queue` stderr warning can appear on buffering shutdown.
+- Short 2.2 s game-mode proof files may lack a `moof` atom; they decode cleanly.
+- No CPU software video encoder fallback: recording requires a supported hardware encoder.
+- On hybrid laptops, encoder vendor preference follows the DXGI capture adapter rather than a user-selected GPU.
+- Multiple audio tracks increase output file size.
+
+## Build and verify
+
+From the repository root in PowerShell, with Windows x64, Blood `0.0.30`, Python 3, LLVM with the Windows SDK, Inno Setup 7.1.1, and pinned FFmpeg headers/import libraries/runtime kept together (see `PUBLISH.md`):
+
+```powershell
+blood test
+python -B build-portable.py
+& "${env:ProgramFiles}\Inno Setup 7\ISCC.exe" "/DPayload=$HOME/Desktop/bloop.exe" "/O$HOME/Desktop" bloop.iss
+```
+
+Stop on any failure. `build-portable.py` checks the icon, GUI subsystem, clean extraction, and damaged runtime repair before replacing the Desktop copy; set `BLOOP_BUILD_TEMP` to override the scratch location.
+
+## License and redistribution
+
+- FFmpeg shared DLLs (`avcodec-63`, `avformat-63`, `avutil-61`, `swscale-10`, `swresample-7`) are LGPL v3; `runtime/LICENSE.txt` is included in the provisioned runtime.
+- LGPL shared-library obligations apply to external redistribution: prominent notice of FFmpeg use, a copy of the LGPL/GPL notices, and the corresponding source / relinking path. Review FFmpeg redistribution terms and source obligations before external publication.
+- This repository contains no top-level license for Bloop itself; establish the project's own license terms before any external release.

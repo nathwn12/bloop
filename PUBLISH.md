@@ -10,4 +10,6 @@ Quit Bloop from the tray first. From the repository root in PowerShell run
 
 Both editions land in `%USERPROFILE%\Desktop\bloop\`. Stop on any failure. The portable builder checks the icon, GUI subsystem, clean extraction and damaged runtime repair before replacing the Desktop copy. Set BLOOP_BUILD_TEMP to override the build scratch location. The installer uses the same portable payload and installs per user. Both editions share settings and runtime under %LOCALAPPDATA%\Bloop\Blood-v1.
 
+Final measured artifact names, sizes and SHA-256 hashes are recorded in `RELEASE-NOTES.md` and `RELEASE.md`.
+
 Version is a single source of truth in `package.blood`; `build-portable.py` verifies it against `bloop.iss`, `main.blood`, and generates `native/version.h` used by the native C chrome and About panel. The prior working version is banked at tag `baseline-89074a5`. Before external publication, include the FFmpeg LGPL/GPL notices and exact source/configure offer (see README.md and RELEASE.md).

@@ -22,6 +22,8 @@
 
 ## Use it
 
+### Editions
+
 **Two equivalent editions**, both placed in `%USERPROFILE%\Desktop\bloop\`:
 
 | Edition | File | How it works |

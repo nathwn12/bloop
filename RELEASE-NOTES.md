@@ -56,8 +56,8 @@ Settings file: `bloop-settings.json` in the shared data directory (legacy `setti
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `bloop.exe` (portable) | 128105984 | `3df047915a0d9c085599768c0eacf5390c63d133bd411ec7ddbcee58c97e15c2` |
-| `bloop-setup.exe` (installer) | 49534930 | `78b235aa164df99b21df9ed5e107895f3855a379743f77f638656e4df906a175` |
+| `bloop.exe` (portable) | 128105984 | `7fedcaf54b81e5138e747a19ee17855ef310b3a0dd9f7754ffac8ca465881796` |
+| `bloop-setup.exe` (installer) | 49534733 | `d3673d83b61a009d929f68a061c9bc95462e9708fc0f12db8e42acde9b5cbb0b` |
 
 Both files are on the Desktop and match the values verified in the final test pass.
 

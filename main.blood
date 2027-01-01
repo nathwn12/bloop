@@ -612,7 +612,7 @@ fn draw_status(s: State, mut v: ui.View<Msg>) {
 
 fn hot_tag(s: State, which: u64) -> str {
     let t = if which == 0u64 { s.set.hot_shot.clone() } else if which == 1u64 { s.set.hot_rec.clone() } else { s.set.hot_replay.clone() }
-    if t == "" { " (unset)".clone() } else { " [${t}]" }
+    if t == "" { " (unset)" } else { " [${t}]" }
 }
 
 
@@ -776,7 +776,6 @@ fn draw_game(s: State, mut v: ui.View<Msg>, dark: bool) {
 fn draw_advanced(s: State, mut v: ui.View<Msg>) {
     let dark = s.set.theme != "light"
     let (_, _, _, _, txt, dim, acc) = palette(dark)
-    let dim_st = v.style(ui.Style.plain().with_color(dim))
     let txt_st = v.style(ui.Style.plain().with_color(txt))
     let pw = draw_w(s)
     let ph = draw_h(s)
@@ -1046,7 +1045,7 @@ pub fn run_shot(args: Vec<str>) -> u8 needs { ui.WindowHost, BloopTray } {
         state.display_face = ui.FACE_USER
     }
     defer r.close()
-    let wdir = std.sys.utf8_to_utf16_nul(dir.clone())
+    let wdir = std.sys.utf8_to_utf16_nul(dir)
     let isetup: i32 = if setup_mode { 1 } else { 0 }
     let done = false
     let alive = true
@@ -1216,7 +1215,7 @@ pub fn main() -> u8 {
                                         s.status = "Save folder updated"
                                         s.notice = ""
                                     } else {
-                                        s.set.save_dir = previous.clone()
+                                        s.set.save_dir = previous
                                         s.notice = "Could not save folder change. Check settings file permissions."
                                     }
                                 } else {

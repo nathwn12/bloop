@@ -388,7 +388,8 @@ int32_t bloop_mux_add_audio(int32_t slot, int32_t sample_rate, int32_t channels,
     if (!enc || enc->sample_rate != sample_rate || enc->ch_layout.nb_channels != channels) return -113;
     AVStream *st = avformat_new_stream(g_fmt, NULL);
     if (!st) return AVERROR(ENOMEM);
-    // Carry the actual encoder's OpusHead/pre-skip or AAC AudioSpecificConfig.
+    // Carry the actual encoder's parameters and extradata so MP4 headers always match.
+    (void)bitrate;
     int rc = avcodec_parameters_from_context(st->codecpar, enc);
     if (rc < 0) return rc;
     st->time_base = enc->time_base;
@@ -577,13 +578,26 @@ static AVCodecContext *audio_context(int slot) {
 
 // Hold a single format for the lifetime of the replay ring, including record stops.
 static const AVCodec *audio_codec;
+
 static AVCodecContext *open_audio_codec(const AVCodec *codec, int bitrate) {
     if (!codec) return NULL;
     AVCodecContext *ctx = avcodec_alloc_context3(codec);
     if (!ctx) return NULL;
     ctx->sample_rate = 48000;
     av_channel_layout_default(&ctx->ch_layout, 2);
-    ctx->sample_fmt = codec->id == AV_CODEC_ID_OPUS ? AV_SAMPLE_FMT_FLT : AV_SAMPLE_FMT_FLTP;
+    // aac_send_frame writes either interleaved FLT or planar FLTP float.
+    const enum AVSampleFormat *fmts = NULL;
+    avcodec_get_supported_config(ctx, codec, AV_CODEC_CONFIG_SAMPLE_FORMAT, 0, (const void **)&fmts, NULL);
+    enum AVSampleFormat fmt = fmts ? AV_SAMPLE_FMT_NONE : AV_SAMPLE_FMT_FLTP;
+    if (fmts) {
+        for (int i = 0; fmts[i] != AV_SAMPLE_FMT_NONE; i++) {
+            if (fmts[i] == AV_SAMPLE_FMT_FLTP) { fmt = AV_SAMPLE_FMT_FLTP; break; }
+            if (fmts[i] == AV_SAMPLE_FMT_FLT) fmt = AV_SAMPLE_FMT_FLT;
+        }
+    }
+    if (codec->id == AV_CODEC_ID_OPUS) fmt = AV_SAMPLE_FMT_FLT;
+    if (fmt == AV_SAMPLE_FMT_NONE) { avcodec_free_context(&ctx); return NULL; }
+    ctx->sample_fmt = fmt;
     ctx->time_base = (AVRational){1,48000};
     ctx->bit_rate = bitrate;
     ctx->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
@@ -592,9 +606,34 @@ static AVCodecContext *open_audio_codec(const AVCodec *codec, int bitrate) {
         av_opt_set(ctx->priv_data, "vbr", "on", 0);
         av_opt_set(ctx->priv_data, "frame_duration", "20", 0);
     }
-    if (avcodec_open2(ctx, codec, NULL) < 0 || ctx->extradata_size <= 0 ||
-        ctx->frame_size <= 0 || ctx->frame_size > 1024) avcodec_free_context(&ctx);
+    int need_extradata = codec->id == AV_CODEC_ID_OPUS || codec->id == AV_CODEC_ID_AAC;
+    if (avcodec_open2(ctx, codec, NULL) < 0 ||
+        (need_extradata && ctx->extradata_size <= 0) ||
+        ctx->frame_size > 1152) {
+        avcodec_free_context(&ctx);
+        return NULL;
+    }
+    if (ctx->frame_size <= 0) ctx->frame_size = 960;
     return ctx;
+}
+
+// Ordered preference; every candidate must be writable by the MP4 muxer.
+static AVCodecContext *open_preferred_audio_codec(int bitrate) {
+    const AVOutputFormat *mp4 = av_guess_format("mp4", NULL, NULL);
+    const struct { const char *name; enum AVCodecID id; } prefs[] = {
+        {"libopus", AV_CODEC_ID_OPUS},
+        {NULL,      AV_CODEC_ID_AAC},
+        {NULL,      AV_CODEC_ID_MP3},
+        {NULL,      AV_CODEC_ID_PCM_F32LE},
+    };
+    for (int i = 0; i < (int)(sizeof(prefs) / sizeof(prefs[0])); i++) {
+        if (mp4 && avformat_query_codec(mp4, prefs[i].id, FF_COMPLIANCE_NORMAL) <= 0) continue;
+        const AVCodec *c = prefs[i].name ? avcodec_find_encoder_by_name(prefs[i].name)
+                                         : avcodec_find_encoder(prefs[i].id);
+        AVCodecContext *ctx = open_audio_codec(c, bitrate);
+        if (ctx) return ctx;
+    }
+    return NULL;
 }
 
 // Sources arrive in independent WASAPI bursts. Mix on the common 48 kHz
@@ -669,10 +708,7 @@ int32_t bloop_aac_open(int32_t slot, int32_t src_rate, int32_t src_ch, int32_t b
         mix_cursor = -1;
     }
     if (!audio_codec) {
-        const AVOutputFormat *mp4 = av_guess_format("mp4", NULL, NULL);
-        if (mp4 && avformat_query_codec(mp4, AV_CODEC_ID_OPUS, FF_COMPLIANCE_NORMAL) > 0)
-            s->enc = open_audio_codec(avcodec_find_encoder_by_name("libopus"), bitrate);
-        if (!s->enc) s->enc = open_audio_codec(avcodec_find_encoder(AV_CODEC_ID_AAC), bitrate);
+        s->enc = open_preferred_audio_codec(bitrate);
         if (s->enc) audio_codec = s->enc->codec;
     } else s->enc = open_audio_codec(audio_codec, bitrate);
     if (!s->enc) { set_msg("audio encoder unavailable"); return -303; }
@@ -737,7 +773,7 @@ int32_t bloop_mix_step(int64_t until) {
         mix_cursor = until;
         return 0;
     }
-    float left[1024], right[1024];
+    float left[1152], right[1152];
     for (int i = 0; i < s->enc->frame_size; i++) {
         float *pair = mix_pcm[(mix_cursor + i) % MIX_CAP];
         left[i] = av_clipf(pair[0], -1.f, 1.f);

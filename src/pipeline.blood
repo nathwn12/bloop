@@ -163,14 +163,12 @@ pub fn auto_ring_cap_mib(total_mib: u64, avail_mib: u64) -> u64 {
     cap
 }
 
-// Slot numbers come from AudioSource.index(). Speech tracks need less than a stereo mix.
-pub fn audio_bitrate(slot: u64) -> u64 {
-    if slot < 2u64 { 96000u64 } else { 128000u64 }
-}
+// One uniform audio setting for every track: 128 kb/s, 48 kHz, stereo.
+pub const AUDIO_BITRATE_BPS: u64 = 128000u64
 
 pub fn planned_audio_bps(set: bloop.settings.Settings) -> u64 {
-    if !set.game_mode { return audio_bitrate(0u64) + audio_bitrate(2u64) + audio_bitrate(3u64) }
-    audio_bitrate(0u64) + audio_bitrate(1u64) + audio_bitrate(2u64) + audio_bitrate(3u64)
+    if !set.game_mode { return 3u64 * AUDIO_BITRATE_BPS }
+    4u64 * AUDIO_BITRATE_BPS
 }
 
 pub fn clip_secs_for(set: bloop.settings.Settings, w: u64, h: u64, backend: bloop.encode.Backend) -> u64 {
@@ -208,11 +206,11 @@ test "vendor order and audio budgets" {
     assert bloop.encode.backend_id(backend_candidate(3u64, 0x80860000u64)) == 7
     assert bloop.encode.backend_id(backend_candidate(0u64, 0x10027550u64)) == 0
     let set = bloop.settings.Settings { ring_mib: 32u64, fps: 60u64 }
-    assert planned_audio_bps(set) == 352000u64
+    assert planned_audio_bps(set) == 384000u64
     assert clip_secs_for(set, 3440u64, 1440u64, .Av1Amf) == 11u64
     assert clip_secs_for(set, 3440u64, 1440u64, .H264Amf) == 6u64
     set.game_mode = true
-    assert planned_audio_bps(set) == 448000u64
+    assert planned_audio_bps(set) == 512000u64
 }
 
 test "auto bitrate 1440p av1" {
@@ -643,7 +641,7 @@ fn open_track(mut p: Pipeline, source: bloop.audio.AudioSource, handle: i32, lab
     }
     // Desktop and game are mutually exclusive. Keep slot 3 for the default mix.
     let slot = if source is .Desktop { 2u64 } else { source.index() }
-    let rc = bloop.encode.aac_open(slot, fmt.sample_rate.to_u64(), fmt.channels.to_u64(), audio_bitrate(slot))
+    let rc = bloop.encode.aac_open(slot, fmt.sample_rate.to_u64(), fmt.channels.to_u64(), AUDIO_BITRATE_BPS)
     if rc < 0 {
         let _c2 = bloop.audio.AudioNative.bloop_audio_close(handle)
         return false
@@ -656,7 +654,7 @@ fn open_track(mut p: Pipeline, source: bloop.audio.AudioSource, handle: i32, lab
 
 pub fn audio_plan(mut p: Pipeline, set: bloop.settings.Settings) -> str needs { bloop.audio.AudioNative, bloop.encode.BloopEncode } {
     let notes = ""
-    let rc = bloop.encode.aac_open(3u64, 48000u64, 2u64, audio_bitrate(3u64))
+    let rc = bloop.encode.aac_open(3u64, 48000u64, 2u64, AUDIO_BITRATE_BPS)
     if rc >= 0 {
         p.tracks.push(AudioTrack { slot: 3u64, stream: 1u64, label: "Mix" })
         p.stamps.push(bloop.audio.StampState {})
@@ -788,7 +786,7 @@ fn start_recording(mut p: Pipeline, exe_dir: str, set: bloop.settings.Settings) 
     let ntr = p.tracks.len()
     for ti in 0u64..ntr {
         let .Some(track) = p.tracks.get_cloned(ti) else { continue }
-        let idx = bloop.encode.mux_add_audio(track.slot, 48000u64, 2u64, audio_bitrate(track.slot), track.label.clone())
+        let idx = bloop.encode.mux_add_audio(track.slot, 48000u64, 2u64, AUDIO_BITRATE_BPS, track.label.clone())
         if idx < 0 {
             return record_error("mux add audio (${track.label.clone()}) failed rc=${idx}: ${bloop.encode.ff_last_error()}")
         }
@@ -865,7 +863,7 @@ pub fn stop_recording(mut p: Pipeline) -> (bool, str) needs { bloop.audio.AudioN
         let _f1 = bloop.encode.aac_flush(tr.slot)
         let _d1 = drain_aac_track(mut p, ti)
         let _c1 = bloop.encode.aac_close(tr.slot)
-        let _o1 = bloop.encode.aac_open(tr.slot, tr.rate.to_u64(), tr.ch.to_u64(), audio_bitrate(tr.slot))
+        let _o1 = bloop.encode.aac_open(tr.slot, tr.rate.to_u64(), tr.ch.to_u64(), AUDIO_BITRATE_BPS)
     }
     let _rp = release_pending(mut p)
     let mrc = bloop.encode.mux_close()
@@ -949,11 +947,11 @@ pub fn screenshot(mut p: Pipeline, exe_dir: str, set: bloop.settings.Settings) -
     (true, "Saved ${path}")
 }
 
-fn audio_for_stream(p: Pipeline, stream: u64) -> (str, u64) {
+fn audio_for_stream(p: Pipeline, stream: u64) -> str {
     for t in p.tracks {
-        if t.stream == stream { return (t.label.clone(), audio_bitrate(t.slot)) }
+        if t.stream == stream { return t.label.clone() }
     }
-    ("Audio", 128000u64)
+    "Audio"
 }
 
 fn map_contains(map_old: Vec<u64>, old: u64) -> bool {
@@ -1030,8 +1028,8 @@ fn write_clip(p: Pipeline, exe_dir: str, set: bloop.settings.Settings) -> (bool,
             if p.ring.packets[i].stream == track.stream { present = true; break }
         }
         if present {
-            let (label, rate) = audio_for_stream(p, track.stream)
-            let idx = bloop.encode.mux_add_audio(track.slot, 48000u64, 2u64, rate, label.clone())
+            let label = audio_for_stream(p, track.stream)
+            let idx = bloop.encode.mux_add_audio(track.slot, 48000u64, 2u64, AUDIO_BITRATE_BPS, label.clone())
             if idx < 0 {
                 let _mc = bloop.encode.mux_close()
                 return (false, "Clip mux add audio (${label.clone()}) failed rc=${idx}: ${bloop.encode.ff_last_error()}")

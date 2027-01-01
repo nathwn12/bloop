@@ -17,7 +17,7 @@ CloseApplications=no
 RestartApplications=no
 SetupIconFile=native\bloop.ico
 UninstallDisplayIcon={app}\bloop.exe
-OutputBaseFilename=Bloop-Setup
+OutputBaseFilename=bloop-setup
 Compression=lzma2/fast
 WizardStyle=modern
 

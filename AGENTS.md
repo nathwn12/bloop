@@ -28,6 +28,6 @@ Bloop is a Windows x64 screen recorder (Windows 10 22H2+ / 11) with continuous r
 
 - Diagnose read-only first; use BOM-proof atomic tools (such as blood-forge) for file edits when appropriate, and remove any `.pre-edit.bak` residue afterward.
 - Do not kill or restart a running Bloop tray process during a user recording session without asking.
-- FFmpeg LGPLv3 compliance package is in `GPLv3.txt` and `FFmpeg-NOTICE.md`; the next rebuild must embed both in the installer and portable notice sets (v0.1.0 binaries ship the original four notices). Hardware-validator and embedded-notice items in `RELEASE.md` remain open; do not mark them complete without evidence.
+- FFmpeg LGPLv3 compliance package is in `GPLv3.txt` and `FFmpeg-NOTICE.md`; current source embeds all six notices in both installer and portable editions (resources 212/213, validated by `build-portable.py`). Published `v0.1.0` release assets still ship the original four notices until rebuilt. The hardware-validator item in `RELEASE.md` remains open; do not mark it complete without evidence.
 - Never claim NVIDIA/Intel/APU encoder verification, never claim no release exists when `v0.1.0` is published, and never refer to the retired `BLEEK` brand.
 - Report exact commands, hashes, verification results, and remaining gaps. Never claim tests passed unless you ran them.

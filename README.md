@@ -35,6 +35,12 @@
 
 **First run:** complete setup (save folder, hotkeys, theme, audio mode). Replay starts automatically once capture is ready, and closing the window keeps replay running.
 
+**Initial setup** — three short steps: theme, hotkeys and save folder, game mode and autostart.
+
+![Bloop initial setup](docs/setup.png)
+
+**Fully set up** — compact action panel, clip length, and live replay status.
+
 ![Bloop main window](docs/screenshot.png)
 
 ### Hotkeys
@@ -49,10 +55,8 @@ Press the key combo to save it, or **Esc** to cancel. Once set, clicking the but
 
 ### Top bar and tray
 
-- **Native top bar:** default Win32 caption removed; one 36 px brand row with the Bloop icon, Cinzel Bold wordmark, a clickable `v0.1.0` version pill (opens [About](docs/about.png)), and native caption buttons. Bloop keeps its own compact, non-stretched buttons — no top-nav menubar.
+- **Native top bar:** default Win32 caption removed; one 36 px brand row with the Bloop icon, Cinzel Bold wordmark, a clickable `v0.1.0` version pill (opens About), and native caption buttons. Bloop keeps its own compact, non-stretched buttons — no top-nav menubar.
 - **Tray:** closing the window hides it in the tray while replay stays active; the tray icon menu opens settings, triggers actions, or quits.
-
-![Bloop About](docs/about.png)
 
 ## Configure it
 

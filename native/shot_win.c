@@ -176,10 +176,10 @@ int bloop_shot_prepare(uint64_t hwnd) {
     return 1;
 }
 
-int bloop_shot_main(uint64_t hwnd, const wchar_t *dir) {
+int bloop_shot_main(uint64_t hwnd, const wchar_t *dir, int setup) {
     if (!dir || !*dir || bloop_shot_prepare(hwnd) == 0) return 0;
     wchar_t path[MAX_PATH];
-    if (swprintf(path, MAX_PATH, L"%ls\\screenshot.png", dir) < 0) return 0;
+    if (swprintf(path, MAX_PATH, L"%ls\\%ls", dir, setup ? L"setup.png" : L"screenshot.png") < 0) return 0;
     Sleep(150);
     return capture_impl(hwnd, path, 440, 620);
 }

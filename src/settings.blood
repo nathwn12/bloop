@@ -152,8 +152,8 @@ pub fn unique_path(dir: str, base: str, ext: str) -> str needs { std.sys.Fs } {
     let first = std.path.join(dir.clone(), "${base}.${ext}")
     if !path_exists2(first.clone()) && !path_exists2("${first}.partial") { return first }
     loop (k: u64 = 2) {
-        let cand = std.path.join(dir.clone(), "${base} (${k}).${ext}")
-        if !path_exists2(cand.clone()) && !path_exists2("${cand}.partial") { return cand }
+        let cand = std.path.join(dir, "${base} (${k}).${ext}")
+        if !path_exists2(cand) && !path_exists2("${cand}.partial") { return cand }
         continue(k + 1u64)
     }
 }

@@ -699,6 +699,8 @@ fn draw_advanced(s: State, mut v: ui.View<Msg>) {
         })
     }
     abtn(mut v, "back", "< Back", .Back, dark)
+    v.text("aboutver", "Bloop 0.1.0 · Developed by nathwn12 · github.com/nathwn12", dim_st)
+    v.text("aboutdesc", "Continuous replay, recording and screenshots · MIT · FFmpeg LGPL v3+", dim_st)
     let _acc2 = acc
     let _txt2 = txt
 }

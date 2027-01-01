@@ -1,4 +1,4 @@
-"""Build the Blood executable with the Windows icon. Bundle the verified runtime for offline startup."""
+"""Build the Blood executable with icon, version info and offline runtime resources."""
 import ctypes as ct
 from pathlib import Path
 import hashlib
@@ -10,6 +10,46 @@ import shutil
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
+VERSION = (0, 1, 0, 0)
+DEVELOPER = "nathwn12"
+
+
+def _wstr(s):
+    return (s + "\0").encode("utf-16-le")
+
+
+def _vs_block(key, wtype, value=b"", children=b""):
+    vlen = (len(value) // 2) if wtype == 1 else len(value)
+    head = struct.pack("<HHH", 0, vlen, wtype) + _wstr(key)
+    head += b"\0" * ((-len(head)) % 4)
+    body = head + value + children
+    body += b"\0" * ((-len(body)) % 4)
+    return struct.pack("<H", len(body)) + body[2:]
+
+
+def make_version_info():
+    fixed = struct.pack(
+        "<13I", 0xFEEF04BD, 0x00010000,
+        (VERSION[0] << 16) | VERSION[1], (VERSION[2] << 16) | VERSION[3],
+        (VERSION[0] << 16) | VERSION[1], (VERSION[2] << 16) | VERSION[3],
+        0x3F, 0, 0x00040004, 1, 0, 0, 0,
+    )
+    strings = {
+        "CompanyName": DEVELOPER,
+        "FileDescription": "Bloop - continuous replay, recording and screenshots",
+        "FileVersion": ".".join(str(v) for v in VERSION),
+        "InternalName": "Bloop",
+        "LegalCopyright": f"Copyright (C) 2026 {DEVELOPER}",
+        "OriginalFilename": "bloop.exe",
+        "ProductName": "Bloop",
+        "ProductVersion": ".".join(str(v) for v in VERSION),
+    }
+    entries = b"".join(_vs_block(k, 1, _wstr(v)) for k, v in strings.items())
+    info = _vs_block("040904B0", 1, b"", entries)
+    trans = _vs_block("Translation", 0, struct.pack("<HH", 0x0409, 1200))
+    return _vs_block("VS_VERSION_INFO", 0, fixed,
+                     _vs_block("StringFileInfo", 1, b"", info) +
+                     _vs_block("VarFileInfo", 0, b"", trans))
 
 
 def embed_icon(exe):
@@ -48,6 +88,7 @@ def embed_icon(exe):
                 raise ValueError(f"Runtime hash mismatch for {name}")
             put(10, rid, data)
         put(10, 207, (ROOT / "runtime/.provisioned").read_bytes())
+        put(16, 1, make_version_info())
     except BaseException:
         end(handle, True)
         raise
@@ -63,6 +104,8 @@ def validate(exe, stage):
             raise RuntimeError("Expected Windows GUI subsystem")
     if ct.windll.shell32.ExtractIconExW(str(exe), -1, None, None, 0) != 1:
         raise RuntimeError("Missing Bloop icon")
+    if not ct.windll.version.GetFileVersionInfoSizeW(str(exe), None):
+        raise RuntimeError("Missing Bloop version info")
     profile = stage / "profile"
     profile.mkdir()
     env = dict(os.environ, LOCALAPPDATA=str(profile), TEMP=str(stage), TMP=str(stage))

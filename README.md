@@ -8,4 +8,6 @@ MP4 uses hybrid fragmentation when supported and fragmented MP4 otherwise. The f
 
 Requires Windows 10 22H2 or newer (x64) and a GPU with hardware video encoding. Bundled FFmpeg shared libraries are LGPL v3 or later (`runtime/LICENSE.txt`); see [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html) for the exact notices and source/configure offer corresponding to pinned build `n9.1-70-g8012bd6348` ([source](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/latest)).
 
+Bloop is MIT licensed, Copyright (c) 2026 nathwn12 ([LICENSE](LICENSE)).
+
 See [build instructions](PUBLISH.md).

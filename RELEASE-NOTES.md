@@ -88,4 +88,4 @@ Stop on any failure. `build-portable.py` checks the icon, GUI subsystem, clean e
 
 - FFmpeg shared DLLs (`avcodec-63`, `avformat-63`, `avutil-61`, `swscale-10`, `swresample-7`) are LGPL v3 or later; `runtime/LICENSE.txt` is the LGPLv3 text at FFmpeg commit `8012bd6348`.
 - External redistribution also requires the GPLv3 text (§4(b)), prominent FFmpeg attribution, and the exact source/configure/third-party-library offer for pinned build `n9.1-70-g8012bd6348` (see https://ffmpeg.org/legal.html and https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/latest). The runtime self-repair currently restores pinned DLLs; confirm this satisfies LGPLv3 relinking obligations before public release.
-- This repository contains no top-level license for Bloop itself; establish the project's own license terms before any external release.
+- Bloop itself is MIT licensed, Copyright (c) 2026 nathwn12 ([LICENSE](LICENSE)); the bundled FFmpeg libraries remain under their own LGPL v3+ terms.

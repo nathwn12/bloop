@@ -11,6 +11,7 @@ Status: source and docs prepared locally on `main`; artifacts built in `S:\artif
 - [x] Portable candidate built with publish disabled; validated GUI subsystem, icon, VERSIONINFO `0.1.1.0`, runtime provisioning/self-repair, and all six notices extracted byte-identical (resources 208-213).
 - [x] Installer candidate compiled with Inno Setup 7.1.1 from the validated portable payload; all six notice files included in `{app}\licenses`.
 - [x] Release notes updated with v0.1.1 candidate measurements; published v0.1.0 facts preserved below.
+- [x] Headless fixture screenshots regenerated with `tools/shot.ps1` from the v0.1.1 candidate (`docs/setup.png`, `docs/screenshot.png`), both visibly showing `v0.1.1`.
 - [x] Attribution and license hygiene: six notices embedded/distributed in both editions (`LICENSE`, `BLOOD-LICENSE.txt`, `Cinzel-OFL.txt`, `FFmpeg-LGPLv3.txt`, `GPLv3.txt`, `FFmpeg-NOTICE.md`); no private paths or secrets in tracked files.
 - [ ] Final owner verification and publication: push `main`, tag `v0.1.1`, create GitHub Release, upload both assets, verify the release description includes the compliance links, and rebuild/copy Desktop artifacts. Not done in this local candidate step.
 - [ ] Hardware-validate NVIDIA NVENC, Intel QSV and APU encoding paths on target machines; current verified encoding evidence is AMD AMF only.

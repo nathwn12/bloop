@@ -929,7 +929,7 @@ pub fn main() -> u8 {
             { st, mut sh => {
                 sh.window_with(ui.app.MAIN, "Bloop", ui.app.WindowSpec {
                     kind: .Standard {
-                        initial_size: ui.app.Size.new(402.0, 610.0),
+                        initial_size: ui.Size.new(402.0, 610.0),
                         visible: st.visible,
                         close: .Ask
                     }

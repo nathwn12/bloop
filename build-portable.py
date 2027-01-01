@@ -217,6 +217,7 @@ def publish(exe):
 
 
 if __name__ == "__main__":
+    check_version()
     with tempfile.TemporaryDirectory(dir=os.getenv("BLOOP_BUILD_TEMP"), prefix="bloop-build-") as tmp:
         stage = Path(tmp)
         output = stage / "bloop.exe"

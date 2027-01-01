@@ -13,8 +13,8 @@ Built locally in `S:\artifacts\_scratch\bloop-v0.1.1-rc-20270102` with the publi
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
-| `bloop.exe` (portable) | 128145408 | `036f1771bd82bdd8b0f490a3540ccabce5b7341df89bec275d6c388917cb62d8` |
-| `bloop-setup.exe` (installer) | 49560916 | `fb9b4a10339f9b1f053a696dd0f45500f0b54c6bf5157672d48673742f9873d2` |
+| `bloop.exe` (portable) | 128145408 | `83eefd5cd63732aa295f47e1a6975d4389224b433445328473e5413c69a4bea3` |
+| `bloop-setup.exe` (installer) | 49560913 | `32755baf580a32ef5ba2be8b17febd197577ddeb1da7342115d3120e15244331` |
 
 ## Verification status (v0.1.1 candidate)
 

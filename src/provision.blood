@@ -1,0 +1,64 @@
+namespace bloop.provision
+
+pub const RUNTIME_VERSION: str = "n9.1-70-g8012bd6348"
+pub fn runtime_files() -> [(str, str); 6] {
+    [
+        ("avcodec-63.dll", "c4286196853fbd55705f903f891b14a2cbb5257a934a998701940fe86b49a8dc"),
+        ("avformat-63.dll", "693514b79f83f68209ead97d971e90af1198467be3943bef0b6c5944a9ff3da3"),
+        ("avutil-61.dll", "b791e55d4d737d92a5a8f3ae06b40e92e46c2cad56e0a9827a7bf2ca25b87c84"),
+        ("swscale-10.dll", "840920664efb8dc8c61716646c17b7b13847b2c655325a1c231ba63c7b8460f2"),
+        ("swresample-7.dll", "3dd6f64166b9dee2455dac33fcd85b0fb2f32632f93b1222ea2df163d0936165"),
+        ("LICENSE.txt", "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768"),
+    ]
+}
+
+fn exists(p: str) -> bool needs { std.sys.Fs } {
+    let ex = try std.sys.Fs.exists(p.clone())
+    if ex.is_err() { return false }
+    let .Some(v) = ex.ok() else { return false }
+    v
+}
+
+pub fn runtime_dir(exe_dir: str) -> str {
+    std.path.join(exe_dir.clone(), "runtime")
+}
+
+pub fn runtime_present(exe_dir: str) -> bool needs { std.sys.Fs } {
+    let dir = runtime_dir(exe_dir.clone())
+    if !exists(std.path.join(dir.clone(), ".provisioned")) { return false }
+    let files = runtime_files()
+    for i in 0u64..6u64 {
+        if !exists(std.path.join(dir.clone(), files[i].0.clone())) { return false }
+    }
+    true
+}
+
+pub fn verify_files(exe_dir: str) -> (bool, str) needs { bloop.settings.BloopUtil, std.sys.Fs } {
+    let dir = runtime_dir(exe_dir.clone())
+    let files = runtime_files()
+    for i in 0u64..6u64 {
+        let name = files[i].0.clone()
+        let want = files[i].1.clone()
+        let p = std.path.join(dir.clone(), name.clone())
+        if !exists(p.clone()) {
+            return (false, "missing ${name}")
+        }
+        let got = bloop.settings.sha256_file(p.clone())
+        if got != want.clone() {
+            return (false, "sha256 mismatch ${name}: got ${got} want ${want}")
+        }
+    }
+    (true, "all 6 files sha256 verified")
+}
+
+pub fn ensure_runtime(exe_dir: str) -> (bool, str) needs { bloop.encode.BloopEncode, bloop.settings.BloopUtil, std.sys.Fs } {
+    let dir = runtime_dir(exe_dir.clone())
+    if runtime_present(exe_dir.clone()) {
+        let irc = bloop.encode.ff_init_runtime(dir.clone())
+        if irc < 0 {
+            return (false, "FFmpeg runtime present but init failed rc=${irc}: ${bloop.encode.ff_last_error()}")
+        }
+        return (true, "FFmpeg runtime ready (provisioned)")
+    }
+    (false, "Bundled media files are missing. Select Repair media files or restart Bloop.")
+}

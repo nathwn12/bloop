@@ -1,0 +1,25 @@
+Package {
+    name: "bloop"
+    version: "0.1.0"
+    entry: "bloop.main"
+    toolchain: "0.0.25"
+    ffi: .Some { value: Ffi {
+        symbols: ["bloop_*"]
+        windows: Link {
+            c_sources: ["native/encode_win.c", "native/capture_win.c", "native/audio_win.c", "native/tray_win.c", "native/provision_win.c"]
+            include_dirs: ["native", "vendor/ffmpeg/include"]
+            c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE", "-D_WIN32_WINNT=0x0A00"]
+            libs: ["avcodec-63", "avformat-63", "avutil-61", "swresample-7", "swscale-10", "dxgi", "d3d11", "ole32", "uuid", "mmdevapi", "user32", "gdi32", "shell32", "kernel32", "winhttp", "bcrypt", "advapi32"]
+            lib_dirs: ["vendor/ffmpeg/lib"]
+            ld_flags: [
+                "-Wl,/SUBSYSTEM:WINDOWS",
+                "-Wl,/DELAYLOAD:avcodec-63.dll",
+                "-Wl,/DELAYLOAD:avformat-63.dll",
+                "-Wl,/DELAYLOAD:avutil-61.dll",
+                "-Wl,/DELAYLOAD:swresample-7.dll",
+                "-Wl,/DELAYLOAD:swscale-10.dll",
+            ]
+        }
+    } }
+    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.app", source: .Blood, allow_ffi: true }, Dep { name: "zip", source: .Blood }]
+}

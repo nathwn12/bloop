@@ -1,0 +1,152 @@
+namespace bloop.audio
+
+pub extern service AudioNative {
+    fn bloop_audio_qpc_now() -> i64 = "bloop_audio_qpc_now"
+    fn bloop_audio_qpc_freq() -> i64 = "bloop_audio_qpc_freq"
+    fn bloop_audio_open_mic() -> i32 = "bloop_audio_open_mic"
+    fn bloop_audio_open_desktop() -> i32 = "bloop_audio_open_desktop"
+    fn bloop_audio_open_process(pid: u32) -> i32 = "bloop_audio_open_process"
+    fn bloop_audio_close(handle: i32) -> i32 = "bloop_audio_close"
+    fn bloop_audio_next(handle: i32, mut buf: [u8]) -> i32 = "bloop_audio_next"
+    fn bloop_audio_format(handle: i32, mut buf: [u8]) -> i32 = "bloop_audio_format"
+    fn bloop_audio_last_error(handle: i32) -> i32 = "bloop_audio_last_error"
+    fn bloop_audio_stage() -> i32 = "bloop_audio_stage"
+    fn bloop_audio_sleep_ms(ms: i32) -> i32 = "bloop_audio_sleep_ms"
+    fn bloop_audio_own_pid() -> i32 = "bloop_audio_own_pid"
+    fn bloop_audio_discord_root() -> i32 = "bloop_audio_discord_root"
+    fn bloop_audio_discord_matched() -> i32 = "bloop_audio_discord_matched"
+    fn bloop_audio_discord_roots() -> i32 = "bloop_audio_discord_roots"
+    fn bloop_audio_foreground_pid() -> i32 = "bloop_audio_foreground_pid"
+    fn bloop_audio_is_excluded_pid(pid: i32) -> i32 = "bloop_audio_is_excluded_pid"
+    fn bloop_audio_os_build() -> i32 = "bloop_audio_os_build"
+}
+
+@derive(Copy, Eq)
+pub enum AudioSource {
+    You
+    Friends
+    Game
+    Desktop
+}
+
+pub fn AudioSource.index(s: AudioSource) -> u64 {
+    match s {
+        .You => 0u64,
+        .Friends => 1u64,
+        .Game => 2u64,
+        .Desktop => 3u64,
+    }
+}
+
+pub fn AudioSource.stream_index(s: AudioSource) -> u64 {
+    1u64 + s.index()
+}
+
+pub fn AudioSource.track_label(s: AudioSource) -> str {
+    match s {
+        .You => "Microphone",
+        .Friends => "Discord",
+        .Game => "Game",
+        .Desktop => "Desktop",
+    }
+}
+
+pub fn AudioSource.label_for(s: AudioSource, game_fallback: bool) -> str {
+    if game_fallback {
+        if s is .Game { return "Game (desktop)" }
+    }
+    s.track_label()
+}
+
+@derive(Copy)
+pub struct QpcEpoch {
+    pub start_qpc: i64 = 0
+    pub freq: i64 = 10000000
+}
+
+pub fn QpcEpoch.now() -> QpcEpoch needs { AudioNative } {
+    QpcEpoch { start_qpc: AudioNative.bloop_audio_qpc_now(), freq: AudioNative.bloop_audio_qpc_freq() }
+}
+
+pub fn QpcEpoch.units(e: QpcEpoch, qpc: i64, tb_den: i64) -> i64 {
+    if e.freq <= 0 { return 0 }
+    (qpc - e.start_qpc) * tb_den / e.freq
+}
+
+pub fn QpcEpoch.secs(e: QpcEpoch, qpc: i64) -> f64 {
+    if e.freq <= 0 { return 0.0 }
+    (qpc - e.start_qpc).to_f64() / e.freq.to_f64()
+}
+
+pub struct AudioFormat {
+    pub sample_rate: u32 = 0u32
+    pub channels: u32 = 0u32
+    pub bits: u32 = 0u32
+    pub is_float: bool = false
+    pub valid_bits: u32 = 0u32
+}
+
+pub struct RawPacket {
+    pub source: AudioSource = .You
+    pub pcm: Vec<u8> = []
+    pub frames: u64 = 0u64
+    pub qpc_position: i64 = 0
+    pub device_position: u64 = 0u64
+    pub flags: u64 = 0u64
+}
+
+@derive(Copy)
+pub struct StampState {
+    pub last_qpc: i64 = 0
+    pub last_dev: u64 = 0u64
+    pub seen: bool = false
+}
+
+pub fn packet_qpc(mut st: StampState, raw: RawPacket, epoch: QpcEpoch, rate: i64) -> i64 needs { AudioNative } {
+    let qpc0 = raw.qpc_position
+    let ts_error = (raw.flags & 4u64) != 0u64
+    let qpc = qpc0
+    if ts_error || qpc == 0i64 {
+        if st.seen && rate > 0 && raw.device_position >= st.last_dev {
+            qpc = st.last_qpc + ((raw.device_position - st.last_dev).to_i64() * epoch.freq / rate)
+        } else {
+            qpc = AudioNative.bloop_audio_qpc_now()
+        }
+    }
+    st.last_qpc = qpc
+    st.last_dev = raw.device_position
+    st.seen = true
+    if qpc < epoch.start_qpc { return epoch.start_qpc }
+    qpc
+}
+
+pub fn get_u32le(b: [u8], off: u64) -> u32 {
+    b[off].to_u32() | (b[off + 1u64].to_u32() << 8u32) | (b[off + 2u64].to_u32() << 16u32) | (b[off + 3u64].to_u32() << 24u32)
+}
+
+pub fn get_u64le(b: [u8], off: u64) -> u64 {
+    let v: u64 = 0u64
+    for i in 0u64..8u64 {
+        v = v | (b[off + i].to_u64() << (i * 8u64))
+    }
+    v
+}
+
+pub fn get_i64le(b: [u8], off: u64) -> i64 {
+    get_u64le(b, off).to_i64()
+}
+
+pub fn read_format(handle: i32) -> AudioFormat needs { AudioNative } {
+    let buf: Vec<u8> = Vec.filled<u8>(64u64, 0u8)
+    let rc = AudioNative.bloop_audio_format(handle, mut buf.slice_mut(0u64, buf.len()))
+    if rc != 0 {
+        return AudioFormat {}
+    }
+    AudioFormat {
+        sample_rate: get_u32le(buf.view_of(), 0u64),
+        channels: get_u32le(buf.view_of(), 4u64),
+        bits: get_u32le(buf.view_of(), 8u64),
+        is_float: get_u32le(buf.view_of(), 12u64) != 0u32,
+        valid_bits: get_u32le(buf.view_of(), 16u64),
+    }
+}

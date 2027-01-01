@@ -1,0 +1,296 @@
+namespace bloop.encode
+
+pub extern service BloopEncode {
+    fn bloop_ff_init(dir: [u8]) -> i32 = "bloop_ff_init"
+    fn bloop_ff_last_error(mut buf: [u8]) -> i32 = "bloop_ff_last_error"
+    fn bloop_ff_exe_dir(mut buf: [u8]) -> i32 = "bloop_ff_exe_dir"
+    fn bloop_ff_encoder_exists(backend: i32) -> i32 = "bloop_ff_encoder_exists"
+    fn bloop_ff_hybrid_supported() -> i32 = "bloop_ff_hybrid_supported"
+    fn bloop_ff_rename(from: [u8], to: [u8]) -> i32 = "bloop_ff_rename"
+    fn bloop_ff_delete(path: [u8]) -> i32 = "bloop_ff_delete"
+    fn bloop_enc_open(backend: i32, w: i32, h: i32, fps: i32, gop: i32, bitrate: i32, preset: i32, max_b: i32, tune_vbr: i32) -> i32 = "bloop_enc_open"
+    fn bloop_enc_extradata_len() -> i32 = "bloop_enc_extradata_len"
+    fn bloop_enc_extradata(mut buf: [u8]) -> i32 = "bloop_enc_extradata"
+    fn bloop_enc_send_nv12(w: i32, h: i32, pts: i64, force_idr: i32, y: [u8], uv: [u8]) -> i32 = "bloop_enc_send_nv12"
+    fn bloop_enc_recv(mut meta: [u8], mut data: [u8]) -> i32 = "bloop_enc_recv"
+    fn bloop_enc_flush() -> i32 = "bloop_enc_flush"
+    fn bloop_enc_close() -> i32 = "bloop_enc_close"
+    fn bloop_mux_select(clip: i32) -> i32 = "bloop_mux_select"
+    fn bloop_mux_alloc(backend: i32, w: i32, h: i32, path: [u8], extra: [u8]) -> i32 = "bloop_mux_alloc"
+    fn bloop_mux_add_audio(kind: i32, sample_rate: i32, channels: i32, bitrate: i32, title: [u8]) -> i32 = "bloop_mux_add_audio"
+    fn bloop_mux_write_header(mut meta: [u8]) -> i32 = "bloop_mux_write_header"
+    fn bloop_mux_write(stream: i32, key: i32, src_num: i32, src_den: i32, pts: i64, dts: i64, dur: i64, data: [u8]) -> i32 = "bloop_mux_write"
+    fn bloop_mux_close() -> i32 = "bloop_mux_close"
+    fn bloop_bgra_to_nv12(mut nv12: [u8], src: [u8], w: i32, h: i32) -> i32 = "bloop_bgra_to_nv12"
+    fn bloop_aac_open(slot: i32, src_rate: i32, src_ch: i32, bitrate: i32) -> i32 = "bloop_aac_open"
+    fn bloop_scale_video(mut nv12: [u8], src: [u8], w: i32, h: i32, vw: i32, vh: i32) -> i32 = "bloop_scale_video"
+    fn bloop_mix_step(until: i64) -> i32 = "bloop_mix_step"
+    fn bloop_aac_send(slot: i32, pcm: [u8], frames: i32, pts48k: i64) -> i32 = "bloop_aac_send"
+    fn bloop_aac_recv(slot: i32, mut meta: [u8], mut data: [u8]) -> i32 = "bloop_aac_recv"
+    fn bloop_aac_flush(slot: i32) -> i32 = "bloop_aac_flush"
+    fn bloop_aac_close(slot: i32) -> i32 = "bloop_aac_close"
+    fn bloop_write_jpeg(path: [u8], src: [u8], w: i32, h: i32, quality: i32) -> i32 = "bloop_write_jpeg"
+}
+
+@derive(Copy, Eq)
+pub enum Backend {
+    Av1Amf
+    HevcAmf
+    H264Amf
+    Av1Nvenc
+    HevcNvenc
+    H264Nvenc
+    Av1Qsv
+    HevcQsv
+    H264Qsv
+}
+
+pub fn backend_id(b: Backend) -> i32 {
+    match b {
+        .Av1Amf => 0
+        .HevcAmf => 1
+        .H264Amf => 2
+        .Av1Nvenc => 3
+        .HevcNvenc => 4
+        .H264Nvenc => 5
+        .Av1Qsv => 6
+        .HevcQsv => 7
+        .H264Qsv => 8
+    }
+}
+
+pub fn backend_name(b: Backend) -> str {
+    match b {
+        .Av1Amf => "av1_amf"
+        .HevcAmf => "hevc_amf"
+        .H264Amf => "h264_amf"
+        .Av1Nvenc => "av1_nvenc"
+        .HevcNvenc => "hevc_nvenc"
+        .H264Nvenc => "h264_nvenc"
+        .Av1Qsv => "av1_qsv"
+        .HevcQsv => "hevc_qsv"
+        .H264Qsv => "h264_qsv"
+    }
+}
+
+pub fn backend_codec(b: Backend) -> bloop.packet.CodecKind {
+    match b {
+        .Av1Amf => .Av1
+        .HevcAmf => .Hevc
+        .H264Amf => .H264
+        .Av1Nvenc => .Av1
+        .HevcNvenc => .Hevc
+        .H264Nvenc => .H264
+        .Av1Qsv => .Av1
+        .HevcQsv => .Hevc
+        .H264Qsv => .H264
+    }
+}
+
+pub struct EncoderConfig {
+    pub backend: Backend = .Av1Amf
+    pub width: u64 = 1280
+    pub height: u64 = 720
+    pub fps: u64 = 30
+    pub gop_frames: u64 = 60
+    pub bitrate_bps: u64 = 8000000
+    pub tune_vbr: bool = false
+    pub preset: u64 = 1
+    pub max_b_frames: u64 = 0
+}
+
+pub struct MuxConfig {
+    pub backend: Backend = .Av1Amf
+    pub width: u64 = 1280
+    pub height: u64 = 720
+    pub path: str = ""
+    pub extradata: Vec<u8> = []
+}
+
+pub struct RecvScratch {
+    pub meta: Vec<u8> = []
+    pub data: Vec<u8> = []
+}
+
+pub fn recv_scratch_new(data_cap: u64) -> RecvScratch {
+    RecvScratch { meta: Vec.filled<u8>(64u64, 0u8), data: Vec.filled<u8>(data_cap, 0u8) }
+}
+
+fn bytes_of(s: str) -> Vec<u8> {
+    std.bytes.of_str(s)
+}
+
+fn i32_le(b: [u8], off: u64) -> i64 {
+    let v = b[off].to_u64() | (b[off + 1].to_u64() << 8) | (b[off + 2].to_u64() << 16) | (b[off + 3].to_u64() << 24)
+    if v >= 2147483648 { v.to_i64() - 4294967296 } else { v.to_i64() }
+}
+
+fn i64_le(b: [u8], off: u64) -> i64 {
+    loop (k: u64 = 0, v: u64 = 0) {
+        if k >= 8 {
+            break v.to_i64()
+        } else {
+            continue(k + 1, v | (b[off + k].to_u64() << (k * 8)))
+        }
+    }
+}
+
+pub fn ff_last_error() -> str needs { BloopEncode } {
+    let buf: Vec<u8> = Vec.filled<u8>(512u64, 0u8)
+    let n = BloopEncode.bloop_ff_last_error(mut buf.slice_mut(0u64, buf.len()))
+    if n <= 0 { return "" }
+    let view = buf.view_of()[0u64..n.to_u64()]
+    let t = try std.text.from_utf8_slice(view)
+    let .Some(s) = t.ok() else { return "" }
+    s
+}
+
+pub fn ff_init_runtime(dir: str) -> i32 needs { BloopEncode } {
+    let b = bytes_of(dir)
+    BloopEncode.bloop_ff_init(b.view_of())
+}
+
+pub fn ff_exe_dir() -> str needs { BloopEncode } {
+    let buf: Vec<u8> = Vec.filled<u8>(1024u64, 0u8)
+    let n = BloopEncode.bloop_ff_exe_dir(mut buf.slice_mut(0u64, buf.len()))
+    if n <= 0 { return "." }
+    let view = buf.view_of()[0u64..n.to_u64()]
+    let t = try std.text.from_utf8_slice(view)
+    let .Some(s) = t.ok() else { return "." }
+    s
+}
+
+pub fn ff_encoder_exists(b: Backend) -> bool needs { BloopEncode } {
+    BloopEncode.bloop_ff_encoder_exists(backend_id(b)) == 1
+}
+
+pub fn ff_hybrid_supported() -> bool needs { BloopEncode } {
+    BloopEncode.bloop_ff_hybrid_supported() == 1
+}
+
+pub fn ff_rename(from: str, to: str) -> i32 needs { BloopEncode } {
+    let a = bytes_of(from)
+    let c = bytes_of(to)
+    BloopEncode.bloop_ff_rename(a.view_of(), c.view_of())
+}
+
+pub fn ff_delete(path: str) -> i32 needs { BloopEncode } {
+    let a = bytes_of(path)
+    BloopEncode.bloop_ff_delete(a.view_of())
+}
+
+pub fn enc_open(cfg: EncoderConfig) -> i32 needs { BloopEncode } {
+    BloopEncode.bloop_enc_open(backend_id(cfg.backend), cfg.width.to_i32(), cfg.height.to_i32(), cfg.fps.to_i32(), cfg.gop_frames.to_i32(), cfg.bitrate_bps.to_i32(), cfg.preset.to_i32(), cfg.max_b_frames.to_i32(), if cfg.tune_vbr { 1 } else { 0 })
+}
+
+pub fn enc_extradata() -> Vec<u8> needs { BloopEncode } {
+    let n = BloopEncode.bloop_enc_extradata_len()
+    if n <= 0 { return Vec.new<u8>() }
+    let buf: Vec<u8> = Vec.filled<u8>(n.to_u64(), 0u8)
+    let got = BloopEncode.bloop_enc_extradata(mut buf.slice_mut(0u64, buf.len()))
+    if got <= 0 { return Vec.new<u8>() }
+    let out: Vec<u8> = Vec.new<u8>()
+    for i in 0u64..got.to_u64() {
+        out.push(buf[i])
+    }
+    out
+}
+
+pub fn enc_send_nv12(w: u64, h: u64, pts: i64, force_idr: bool, y: [u8], uv: [u8]) -> i32 needs { BloopEncode } {
+    BloopEncode.bloop_enc_send_nv12(w.to_i32(), h.to_i32(), pts, if force_idr { 1 } else { 0 }, y, uv)
+}
+
+pub fn enc_recv(mut sc: RecvScratch, backend: Backend) -> (i32, Option<bloop.packet.Packet>) needs { BloopEncode } {
+    let rc = BloopEncode.bloop_enc_recv(mut sc.meta.slice_mut(0u64, sc.meta.len()), mut sc.data.slice_mut(0u64, sc.data.len()))
+    if rc <= 0 { return (rc, .None) }
+    let size = rc.to_u64()
+    let bytes: Vec<u8> = Vec.new<u8>()
+    for i in 0u64..size {
+        bytes.push(sc.data[i])
+    }
+    let meta_view = sc.meta.view_of()
+    let pts = i64_le(meta_view, 0u64)
+    let dts = i64_le(meta_view, 8u64)
+    let dur = i64_le(meta_view, 16u64)
+    let flag_key = i32_le(meta_view, 24u64) == 1
+    let payload_key = bloop.packet.payload_keyframe(backend_codec(backend), bytes.view_of())
+    let p = bloop.packet.packet_new(bytes, pts, dts, dur, flag_key && payload_key, 0u64)
+    (rc, .Some(p))
+}
+
+pub fn enc_flush() -> i32 needs { BloopEncode } {
+    BloopEncode.bloop_enc_flush()
+}
+
+pub fn enc_close() -> i32 needs { BloopEncode } {
+    BloopEncode.bloop_enc_close()
+}
+
+pub fn mux_alloc(cfg: MuxConfig) -> i32 needs { BloopEncode } {
+    let path = bytes_of(cfg.path)
+    BloopEncode.bloop_mux_alloc(backend_id(cfg.backend), cfg.width.to_i32(), cfg.height.to_i32(), path.view_of(), cfg.extradata.view_of())
+}
+
+pub fn mux_add_audio(kind: u64, sample_rate: u64, channels: u64, bitrate: u64, title: str) -> i32 needs { BloopEncode } {
+    let t = bytes_of(title)
+    BloopEncode.bloop_mux_add_audio(kind.to_i32(), sample_rate.to_i32(), channels.to_i32(), bitrate.to_i32(), t.view_of())
+}
+
+pub fn mux_write_header() -> (i32, bloop.packet.Rational, u64, u64) needs { BloopEncode } {
+    let meta: Vec<u8> = Vec.filled<u8>(64u64, 0u8)
+    let rc = BloopEncode.bloop_mux_write_header(mut meta.slice_mut(0u64, meta.len()))
+    if rc < 0 { return (rc, bloop.packet.Rational {}, 0u64, 0u64) }
+    let view = meta.view_of()
+    let tb = bloop.packet.Rational { num: i32_le(view, 0u64), den: i32_le(view, 4u64) }
+    (rc, tb, i32_le(view, 8u64).to_u64(), i32_le(view, 12u64).to_u64())
+}
+
+pub fn mux_write_packet(p: bloop.packet.Packet, src_tb: bloop.packet.Rational, dst_tb: bloop.packet.Rational) -> i32 needs { BloopEncode } {
+    let _video_time_base = dst_tb
+    BloopEncode.bloop_mux_write(p.stream.to_i32(), if p.key { 1 } else { 0 }, src_tb.num.to_i32(), src_tb.den.to_i32(), p.pts, p.dts, p.duration, p.bytes.view_of())
+}
+
+pub fn mux_close() -> i32 needs { BloopEncode } {
+    BloopEncode.bloop_mux_close()
+}
+
+pub fn bgra_to_nv12(mut nv12: Vec<u8>, src: [u8], w: u64, h: u64) -> i32 needs { BloopEncode } {
+    BloopEncode.bloop_bgra_to_nv12(mut nv12.slice_mut(0u64, nv12.len()), src, w.to_i32(), h.to_i32())
+}
+
+pub fn aac_open(slot: u64, src_rate: u64, src_ch: u64, bitrate: u64) -> i32 needs { BloopEncode } {
+    BloopEncode.bloop_aac_open(slot.to_i32(), src_rate.to_i32(), src_ch.to_i32(), bitrate.to_i32())
+}
+
+pub fn aac_send(slot: u64, pcm: [u8], frames: u64, pts48k: i64) -> i32 needs { BloopEncode } {
+    BloopEncode.bloop_aac_send(slot.to_i32(), pcm, frames.to_i32(), pts48k)
+}
+
+pub fn aac_recv(slot: u64, mut sc: RecvScratch) -> (i32, Option<bloop.packet.Packet>) needs { BloopEncode } {
+    let rc = BloopEncode.bloop_aac_recv(slot.to_i32(), mut sc.meta.slice_mut(0u64, sc.meta.len()), mut sc.data.slice_mut(0u64, sc.data.len()))
+    if rc <= 0 { return (rc, .None) }
+    let size = rc.to_u64()
+    let bytes: Vec<u8> = Vec.new<u8>()
+    for i in 0u64..size {
+        bytes.push(sc.data[i])
+    }
+    let meta_view = sc.meta.view_of()
+    let pts = i64_le(meta_view, 0u64)
+    let dts = i64_le(meta_view, 8u64)
+    let dur = i64_le(meta_view, 16u64)
+    let p = bloop.packet.packet_new(bytes, pts, dts, dur, false, 0u64)
+    (rc, .Some(p))
+}
+
+pub fn aac_flush(slot: u64) -> i32 needs { BloopEncode } {
+    BloopEncode.bloop_aac_flush(slot.to_i32())
+}
+
+pub fn aac_close(slot: u64) -> i32 needs { BloopEncode } {
+    BloopEncode.bloop_aac_close(slot.to_i32())
+}
+
+pub fn write_jpeg(path: str, src: [u8], w: u64, h: u64, quality: u64) -> i32 needs { BloopEncode } {
+    let p = bytes_of(path)
+    BloopEncode.bloop_write_jpeg(p.view_of(), src, w.to_i32(), h.to_i32(), quality.to_i32())
+}

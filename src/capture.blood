@@ -1,0 +1,205 @@
+namespace bloop.capture
+
+pub extern service BloopCap {
+    fn bloop_cap_adapter_id() -> i64 = "bloop_cap_adapter_id"
+    fn bloop_cap_open(monitor: i32) -> i32 = "bloop_cap_open"
+    fn bloop_cap_close() -> i32 = "bloop_cap_close"
+    fn bloop_cap_next(timeout_ms: i32, mut out: [u8], mut meta: CapMeta) -> i32 = "bloop_cap_next"
+    fn bloop_cap_force_recreate() -> i32 = "bloop_cap_force_recreate"
+    fn bloop_cap_last_hr() -> i32 = "bloop_cap_last_hr"
+    fn bloop_cap_width() -> i32 = "bloop_cap_width"
+    fn bloop_cap_height() -> i32 = "bloop_cap_height"
+    fn bloop_cap_frames() -> i64 = "bloop_cap_frames"
+    fn bloop_cap_timeouts() -> i64 = "bloop_cap_timeouts"
+    fn bloop_cap_recreates() -> i32 = "bloop_cap_recreates"
+    fn bloop_cap_access_lost() -> i32 = "bloop_cap_access_lost"
+    fn bloop_cap_qpc_freq() -> i64 = "bloop_cap_qpc_freq"
+    fn bloop_cap_qpc_now() -> i64 = "bloop_cap_qpc_now"
+    fn bloop_cap_stage(mut buf: [u8]) -> i32 = "bloop_cap_stage"
+    fn bloop_cap_monitor_name(mut buf: [u8]) -> i32 = "bloop_cap_monitor_name"
+    fn bloop_cap_overlay_start() -> i32 = "bloop_cap_overlay_start"
+    fn bloop_cap_overlay_stop() -> i32 = "bloop_cap_overlay_stop"
+}
+
+@repr(C) @derive(Copy)
+pub struct CapMeta {
+    pub width: u32 = 0u32
+    pub height: u32 = 0u32
+    pub pitch: u32 = 0u32
+    pub status: u32 = 0u32
+    pub frame_no: u64 = 0u64
+    pub qpc: i64 = 0i64
+    pub frame_qpc: i64 = 0i64
+    pub staging_qpc: i64 = 0i64
+    pub staging_ms100: u32 = 0u32
+    pub reserved: u32 = 0u32
+}
+
+pub fn frame_bytes(w: u32, h: u32) -> u64 {
+    w.to_u64() * h.to_u64() * 4u64
+}
+
+pub fn hex32(v: i32) -> str {
+    let u = v.to_i64()
+    if u < 0i64 { u = u + 4294967296i64 }
+    let b = std.bytes.Bytes.new()
+    b.push_str("0x")
+    let div: i64 = 268435456i64
+    while div > 0i64 {
+        let nib = (u / div) % 16i64
+        if nib < 10i64 {
+            b.push_byte((48i64 + nib).to_u8())
+        } else {
+            b.push_byte((55i64 + nib).to_u8())
+        }
+        div = div / 16i64
+    }
+    let t = try b.to_str()
+    let .Some(s) = t.ok() else { return "0x????????" }
+    s
+}
+
+pub fn sample_bgra(px: [u8], w: u64, x: u64, y: u64) -> (u8, u8, u8, u8) {
+    let i = (y * w + x) * 4u64
+    (px[i], px[i + 1u64], px[i + 2u64], px[i + 3u64])
+}
+
+fn crc_table() -> Vec<u32> {
+    let tab: Vec<u32> = Vec.with_capacity(256u64)
+    let n: u64 = 0u64
+    while n < 256u64 {
+        let c: u32 = n.to_u32()
+        let k: u64 = 0u64
+        while k < 8u64 {
+            if (c & 1u32) == 1u32 {
+                c = 3988292384u32 ^ (c >> 1u32)
+            } else {
+                c = c >> 1u32
+            }
+            k = k + 1u64
+        }
+        tab.push(c)
+        n = n + 1u64
+    }
+    tab
+}
+
+fn crc_upd(crc: u32, byte: u8, tab: Vec<u32>) -> u32 {
+    let idx = ((crc ^ byte.to_u32()) & 255u32).to_u64()
+    tab[idx] ^ (crc >> 8u32)
+}
+
+fn put_chunk(mut out: std.bytes.Bytes, t0: u8, t1: u8, t2: u8, t3: u8, data: [u8], tab: Vec<u32>) {
+    out.push_u32_be(data.len().to_u32())
+    out.push_byte(t0)
+    out.push_byte(t1)
+    out.push_byte(t2)
+    out.push_byte(t3)
+    let crc: u32 = 4294967295u32
+    crc = crc_upd(crc, t0, tab)
+    crc = crc_upd(crc, t1, tab)
+    crc = crc_upd(crc, t2, tab)
+    crc = crc_upd(crc, t3, tab)
+    for byte in data {
+        crc = crc_upd(crc, byte, tab)
+    }
+    out.push_bytes(data)
+    out.push_u32_be(crc ^ 4294967295u32)
+}
+
+pub fn write_png_bgra(path: str, px: [u8], w: u64, h: u64) -> bool needs { std.sys.Fs } {
+    if w == 0u64 || h == 0u64 { return false }
+    let need = w * h * 4u64
+    if px.len() < need { return false }
+    let tab = crc_table()
+    let raw = std.bytes.Bytes.with_capacity(h * (1u64 + w * 4u64))
+    let ad_a: u32 = 1u32
+    let ad_b: u32 = 0u32
+    let y: u64 = 0u64
+    while y < h {
+        raw.push_byte(0u8)
+        ad_b = (ad_b + ad_a) % 65521u32
+        let x: u64 = 0u64
+        while x < w {
+            let i = (y * w + x) * 4u64
+            let bb = px[i]
+            let gg = px[i + 1u64]
+            let rr = px[i + 2u64]
+            let aa: u8 = 255u8
+            raw.push_byte(rr)
+            ad_a = (ad_a + rr.to_u32()) % 65521u32
+            ad_b = (ad_b + ad_a) % 65521u32
+            raw.push_byte(gg)
+            ad_a = (ad_a + gg.to_u32()) % 65521u32
+            ad_b = (ad_b + ad_a) % 65521u32
+            raw.push_byte(bb)
+            ad_a = (ad_a + bb.to_u32()) % 65521u32
+            ad_b = (ad_b + ad_a) % 65521u32
+            raw.push_byte(aa)
+            ad_a = (ad_a + aa.to_u32()) % 65521u32
+            ad_b = (ad_b + ad_a) % 65521u32
+            x = x + 1u64
+        }
+        y = y + 1u64
+    }
+    let payload = std.bytes.Bytes.with_capacity(raw.len() + (raw.len() / 65535u64 + 2u64) * 5u64 + 6u64)
+    payload.push_byte(120u8)
+    payload.push_byte(1u8)
+    let pos: u64 = 0u64
+    let total = raw.len()
+    while pos < total {
+        let chunk = total - pos
+        if chunk > 65535u64 { chunk = 65535u64 }
+        let last = pos + chunk >= total
+        if last {
+            payload.push_byte(1u8)
+        } else {
+            payload.push_byte(0u8)
+        }
+        payload.push_u16_le(chunk.to_u16())
+        payload.push_u16_le((65535u64 - chunk).to_u16())
+        payload.push_bytes(raw.view_range(pos, pos + chunk))
+        pos = pos + chunk
+    }
+    payload.push_u32_be((ad_b << 16u32) | ad_a)
+    let ihdr = std.bytes.Bytes.new()
+    ihdr.push_u32_be(w.to_u32())
+    ihdr.push_u32_be(h.to_u32())
+    ihdr.push_byte(8u8)
+    ihdr.push_byte(6u8)
+    ihdr.push_byte(0u8)
+    ihdr.push_byte(0u8)
+    ihdr.push_byte(0u8)
+    let out = std.bytes.Bytes.with_capacity(payload.len() + 1024u64)
+    out.push_byte(137u8)
+    out.push_byte(80u8)
+    out.push_byte(78u8)
+    out.push_byte(71u8)
+    out.push_byte(13u8)
+    out.push_byte(10u8)
+    out.push_byte(26u8)
+    out.push_byte(10u8)
+    put_chunk(mut out, 73u8, 72u8, 68u8, 82u8, ihdr.view_of(), tab)
+    put_chunk(mut out, 73u8, 68u8, 65u8, 84u8, payload.view_of(), tab)
+    let iend = std.bytes.Bytes.new()
+    put_chunk(mut out, 73u8, 69u8, 78u8, 68u8, iend.view_of(), tab)
+    let bytes = std.bytes.Bytes.into_vec(move out)
+    let r = try std.sys.Fs.write(path.clone(), bytes)
+    !r.is_err()
+}
+
+test "hex32 formats HRESULTs" {
+    assert hex32(0i32) == "0x00000000"
+    assert hex32(255i32) == "0x000000FF"
+    assert hex32(-2005270523i32) == "0x887A0005"
+}
+
+test "crc32 standard vector" {
+    let tab = crc_table()
+    let crc: u32 = 4294967295u32
+    let v = std.bytes.of_str("123456789")
+    for byte in v {
+        crc = crc_upd(crc, byte, tab)
+    }
+    assert (crc ^ 4294967295u32) == 3421780262u32
+}

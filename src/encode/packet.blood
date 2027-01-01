@@ -1,0 +1,263 @@
+namespace bloop.packet
+
+@derive(Copy, Eq)
+pub enum CodecKind {
+    H264
+    Hevc
+    Av1
+}
+
+pub struct Rational {
+    pub num: i64 = 1
+    pub den: i64 = 30
+}
+
+pub struct Packet {
+    pub bytes: Vec<u8> = []
+    pub pts: i64 = 0
+    pub dts: i64 = 0
+    pub duration: i64 = 1
+    pub key: bool = false
+    pub stream: u64 = 0
+}
+
+pub fn packet_new(move bytes: Vec<u8>, pts: i64, dts: i64, duration: i64, key: bool, stream: u64) -> Packet {
+    Packet { bytes: bytes, pts: pts, dts: dts, duration: duration, key: key, stream: stream }
+}
+
+pub fn packet_end(p: Packet) -> i64 {
+    p.pts + p.duration
+}
+
+fn div_round(num: i64, den: i64) -> i64 {
+    let q0 = num / den
+    let r0 = num % den
+    let q = if r0 < 0 { q0 - 1 } else { q0 }
+    let r = if r0 < 0 { r0 + den } else { r0 }
+    if r * 2 >= den { q + 1 } else { q }
+}
+
+pub fn rescale_q(value: i64, src: Rational, dst: Rational) -> i64 {
+    if src.num == 0 || src.den == 0 || dst.num == 0 || dst.den == 0 { return 0 }
+    let den_num = dst.num
+    let num = value * src.num * dst.den
+    let den = src.den * den_num
+    if den > 0 { div_round(num, den) } else { div_round(-num, -den) }
+}
+
+pub fn units_for_seconds(secs: f64, tb: Rational) -> i64 {
+    if tb.num == 0 || tb.den == 0 || secs <= 0.0 { return 0 }
+    let v = secs * tb.den.to_f64() / tb.num.to_f64()
+    v.round().to_i64()
+}
+
+pub fn is_monotonic_dts(packets: Vec<Packet>) -> bool {
+    let n = packets.len()
+    var_ok_monotonic(packets, n)
+}
+
+fn var_ok_monotonic(packets: Vec<Packet>, n: u64) -> bool {
+    loop (i: u64 = 1, ok: bool = true) {
+        if i >= n {
+            break ok
+        } else if ok && packets[i].dts < packets[i - 1].dts {
+            continue(i + 1, false)
+        } else {
+            continue(i + 1, ok)
+        }
+    }
+}
+
+pub fn rebase(packets: Vec<Packet>, src_tb: Rational, dst_tb: Rational) -> Vec<Packet> {
+    let n = packets.len()
+    let origin = if n > 0 { packets[0].dts } else { 0 }
+    let out: Vec<Packet> = Vec.new<Packet>()
+    for i in 0u64..n {
+        let .Some(p0) = packets.get_cloned(i) else { continue }
+        let p = Packet {
+            bytes: p0.bytes,
+            pts: rescale_q(p0.pts - origin, src_tb, dst_tb),
+            dts: rescale_q(p0.dts - origin, src_tb, dst_tb),
+            duration: rescale_q(p0.duration, src_tb, dst_tb),
+            key: p0.key,
+            stream: p0.stream,
+        }
+        out.push(p)
+    }
+    out
+}
+
+fn read_leb128(data: [u8], pos: u64) -> (i64, u64) {
+    loop (p: u64 = pos, value: u64 = 0, shift: u64 = 0) {
+        if p >= data.len() || shift >= 56 {
+            break (-1, p)
+        }
+        let byte = data[p].to_u64()
+        let value2 = value | ((byte & 0x7F) << shift)
+        if byte & 0x80 == 0 {
+            break (value2.to_i64(), p + 1)
+        } else {
+            continue(p + 1, value2, shift + 7)
+        }
+    }
+}
+
+fn is_av1_keyframe_obu(data: [u8]) -> bool {
+    loop (pos0: u64 = 0) {
+        if pos0 >= data.len() {
+            break false
+        }
+        let header = data[pos0]
+        let obu_type = (header >> 3) & 0x0F
+        let has_ext = (header & 0x04) != 0
+        let has_size = (header & 0x02) != 0
+        let pos1 = if has_ext { pos0 + 2 } else { pos0 + 1 }
+        if pos1 > data.len() {
+            break false
+        }
+        if has_size {
+            let (size, pos2) = read_leb128(data, pos1)
+            if size < 0 {
+                break false
+            }
+            if obu_type == 3 || obu_type == 6 {
+                if pos2 + 1 < data.len() {
+                    let first = data[pos2]
+                    break (first & 0x80) == 0 && ((first >> 5) & 0x03) == 0
+                }
+                break false
+            }
+            continue(pos2 + size.to_u64())
+        } else if obu_type == 3 || obu_type == 6 {
+            if pos1 + 1 < data.len() {
+                let first = data[pos1]
+                break (first & 0x80) == 0 && ((first >> 5) & 0x03) == 0
+            }
+            break false
+        } else {
+            break false
+        }
+    }
+}
+
+fn annexb_nal_type(data: [u8], nal_pos: u64, hevc: bool) -> u8 {
+    let b = data[nal_pos]
+    if hevc { (b >> 1) & 0x3F } else { b & 0x1F }
+}
+
+fn scan_annexb_idr(data: [u8], hevc: bool) -> bool {
+    loop (i: u64 = 0) {
+        if i + 2 >= data.len() {
+            break false
+        }
+        let three = data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1
+        let four = i + 3 < data.len() && data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 0 && data[i + 3] == 1
+        if !three && !four {
+            continue(i + 1)
+        }
+        let nal_pos = if four { i + 4 } else { i + 3 }
+        if nal_pos >= data.len() {
+            break false
+        }
+        let nal_type = annexb_nal_type(data, nal_pos, hevc).to_u64()
+        if hevc {
+            if nal_type == 19 || nal_type == 20 {
+                break true
+            }
+        } else if nal_type == 5 {
+            break true
+        }
+        continue(nal_pos + 1)
+    }
+}
+
+pub fn payload_keyframe(kind: CodecKind, data: [u8]) -> bool {
+    match kind {
+        .H264 => scan_annexb_idr(data, false)
+        .Hevc => scan_annexb_idr(data, true)
+        .Av1 => is_av1_keyframe_obu(data)
+    }
+}
+
+pub struct PacketRing {
+    pub packets: Vec<Packet> = []
+    pub cap_bytes: u64 = 67108864
+    pub bytes: u64 = 0
+}
+
+pub fn ring_new(cap_bytes: u64) -> PacketRing {
+    PacketRing { packets: [], cap_bytes: cap_bytes, bytes: 0 }
+}
+
+fn ring_first_key_after_head(r: PacketRing) -> u64 {
+    loop (i: u64 = 1, found: i64 = -1) {
+        if i >= r.packets.len() {
+            break found.to_u64()
+        } else if found >= 0 {
+            continue(i + 1, found)
+        } else if r.packets[i].key {
+            continue(i + 1, i.to_i64())
+        } else {
+            continue(i + 1, found)
+        }
+    }
+}
+
+fn ring_drop_head(mut r: PacketRing, idx: u64) {
+    let kept: Vec<Packet> = Vec.new<Packet>()
+    let dropped: u64 = 0
+    for i in 0u64..idx {
+        dropped += r.packets[i].bytes.len()
+    }
+    for i in idx..r.packets.len() {
+        let .Some(p) = r.packets.get_cloned(i) else { continue }
+        kept.push(p)
+    }
+    r.packets = kept
+    if r.bytes >= dropped { r.bytes -= dropped } else { r.bytes = 0 }
+}
+
+pub fn ring_push(mut r: PacketRing, move p: Packet) {
+    r.bytes += p.bytes.len()
+    r.packets.push(move p)
+    loop (guard: u64 = 0) {
+        if r.bytes <= r.cap_bytes || guard >= 4096 {
+            break ()
+        }
+        let idx = ring_first_key_after_head(r)
+        if idx == 0 || idx >= r.packets.len() {
+            break ()
+        }
+        ring_drop_head(mut r, idx)
+        continue(guard + 1)
+    }
+}
+
+pub fn ring_starts_on_key(r: PacketRing) -> bool {
+    r.packets.len() > 0 && r.packets[0].key
+}
+
+pub fn ring_gop_count(r: PacketRing) -> u64 {
+    loop (i: u64 = 0, count: u64 = 0) {
+        if i >= r.packets.len() {
+            break count
+        } else if r.packets[i].key {
+            continue(i + 1, count + 1)
+        } else {
+            continue(i + 1, count)
+        }
+    }
+}
+
+pub fn presentation_span(packets: Vec<Packet>) -> i64 {
+    loop (i: u64 = 0, min_pts: i64 = 0, max_end: i64 = 0, seen: bool = false) {
+        if i >= packets.len() {
+            break if seen { max_end - min_pts } else { 0 }
+        }
+        let p = packets[i]
+        let lo = if seen { if p.pts < min_pts { p.pts } else { min_pts } } else { p.pts }
+        let end = p.pts + p.duration
+        let hi = if end > max_end { end } else { max_end }
+        continue(i + 1, lo, hi, true)
+    }
+}

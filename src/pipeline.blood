@@ -1,0 +1,1097 @@
+namespace bloop.pipeline
+
+pub struct AudioTrack {
+    pub handle: i32 = -1
+    pub source: bloop.audio.AudioSource = .You
+    pub slot: u64 = 99u64
+    pub stream: u64 = 0u64
+    pub label: str = ""
+    pub rate: u32 = 48000u32
+    pub ch: u32 = 2u32
+}
+
+pub struct Pipeline {
+    pub mic_ready: bool = false
+    pub video_w: u64 = 0u64
+    pub video_h: u64 = 0u64
+    pub adapter_id: u64 = 0u64
+    pub enc_open: bool = false
+    pub cap_open: bool = false
+    pub mode: u64 = 0u64
+    pub w: u64 = 0u64
+    pub h: u64 = 0u64
+    pub fps: u64 = 30u64
+    pub gop: u64 = 60u64
+    pub bitrate: u64 = 8000000u64
+    pub epoch_qpc: i64 = 0
+    pub qpc_freq: i64 = 10000000
+    pub pending_audio: Vec<bloop.packet.Packet> = []
+    pub next_key: i64 = 0
+    pub record_from: i64 = 0
+    pub record_origin: i64 = -1
+    pub record_failed: bool = false
+    pub rec_start_qpc: i64 = 0
+    pub frame: Vec<u8> = []
+    pub frame_qpc: i64 = 0
+    pub have_frame: bool = false
+    pub nv12: Vec<u8> = []
+    pub scratch: bloop.encode.RecvScratch = bloop.encode.RecvScratch {}
+    pub ascratch: bloop.encode.RecvScratch = bloop.encode.RecvScratch {}
+    pub ring: bloop.packet.PacketRing = bloop.packet.PacketRing {}
+    pub dst_tb: bloop.packet.Rational = bloop.packet.Rational { num: 1, den: 1000 }
+    pub partial: str = ""
+    pub final_path: str = ""
+    pub sent: u64 = 0u64
+    pub next_pts: i64 = -1
+    pub last_pts: i64 = -1
+    pub tracks: Vec<AudioTrack> = []
+    pub stamps: Vec<bloop.audio.StampState> = []
+    pub audio_scratch: Vec<u8> = []
+    pub backend: bloop.encode.Backend = .Av1Amf
+    pub extradata: Vec<u8> = []
+    pub frames_captured: u64 = 0u64
+    pub packets_out: u64 = 0u64
+    pub notes: str = ""
+    pub replay_secs: u64 = 30u64
+    pub last_video_end_secs: f64 = 0.0
+    pub audio_error_noted: bool = false
+}
+
+pub fn pipe_new() -> Pipeline {
+    let p = Pipeline {}
+    p.scratch = bloop.encode.recv_scratch_new(16777216u64)
+    p.ascratch = bloop.encode.recv_scratch_new(1048576u64)
+    p.audio_scratch = Vec.filled<u8>(4194368u64, 0u8)
+    p.ring = bloop.packet.ring_new(536870912u64)
+    p
+}
+
+pub fn auto_bitrate_for(w: u64, h: u64, fps: u64, backend: bloop.encode.Backend) -> u64 {
+    let w2 = w
+    let h2 = h
+    if w2 == 0u64 { w2 = 1920u64 }
+    if h2 == 0u64 { h2 = 1080u64 }
+    let px = w2 * h2
+    let base = 8000000u64 * px * fps / 62208000u64
+    let pct = match bloop.encode.backend_codec(backend) {
+        .Av1 => 60u64
+        .Hevc => 80u64
+        .H264 => 100u64
+    }
+    let v = base * pct / 100u64
+    if v < 1000000u64 { v = 1000000u64 }
+    if v > 60000000u64 { v = 60000000u64 }
+    v
+}
+
+pub fn auto_bitrate(w: u64, h: u64, fps: u64) -> u64 {
+    auto_bitrate_for(w, h, fps, .Av1Amf)
+}
+
+pub fn effective_bitrate_for(set: bloop.settings.Settings, w: u64, h: u64, backend: bloop.encode.Backend) -> u64 {
+    if set.bitrate_bps > 0u64 { return set.bitrate_bps }
+    let fps = if set.fps == 60u64 { 60u64 } else { 30u64 }
+    auto_bitrate_for(w, h, fps, backend)
+}
+
+pub fn effective_bitrate_bps(set: bloop.settings.Settings, w: u64, h: u64) -> u64 {
+    effective_bitrate_for(set, w, h, .Av1Amf)
+}
+
+// Keep AV1, HEVC, H.264 order. Try the capture vendor first within each codec.
+pub fn backend_candidate(index: u64, adapter: u64) -> bloop.encode.Backend {
+    let vendor = adapter / 65536u64
+    let i = index
+    if vendor == 0x10DEu64 && index % 3u64 != 2u64 {
+        i = if index % 3u64 == 0u64 { index + 1u64 } else { index - 1u64 }
+    }
+    if vendor == 0x8086u64 {
+        i = if index % 3u64 == 0u64 { index + 2u64 } else { index - 1u64 }
+    }
+    if i == 0u64 { return .Av1Amf }
+    if i == 1u64 { return .Av1Nvenc }
+    if i == 2u64 { return .Av1Qsv }
+    if i == 3u64 { return .HevcAmf }
+    if i == 4u64 { return .HevcNvenc }
+    if i == 5u64 { return .HevcQsv }
+    if i == 6u64 { return .H264Amf }
+    if i == 7u64 { return .H264Nvenc }
+    .H264Qsv
+}
+
+// Navi 48 and Navi 44. Never apply a capture GPU profile to another vendor's encoder.
+pub fn adapter_preset(adapter: u64, preset: u64, w: u64, h: u64, fps: u64, backend: bloop.encode.Backend) -> u64 {
+    let rdna4 = adapter == 0x10027550u64 || adapter == 0x10027551u64 || adapter == 0x10027590u64
+    if preset == 3u64 && rdna4 && bloop.encode.backend_id(backend) == 0 {
+        let pixels = w * h * fps
+        if adapter == 0x10027550u64 && pixels <= 297216000u64 { return 2u64 }
+        if pixels <= 124416000u64 { return 2u64 }
+        if pixels <= 297216000u64 { return 1u64 }
+        return 0u64
+    }
+    effective_preset(preset, w, h, fps, backend)
+}
+
+pub fn effective_preset(preset: u64, w: u64, h: u64, fps: u64, backend: bloop.encode.Backend) -> u64 {
+    if preset != 3u64 {
+        if preset == 0u64 { return 0u64 }
+        if preset == 2u64 { return 2u64 }
+        return 1u64
+    }
+    let f2 = if fps == 60u64 { 60u64 } else { 30u64 }
+    let pr = w * h * f2
+    if pr > 221184000u64 { return 0u64 }
+    if pr > 124416000u64 {
+        let is_av1 = match bloop.encode.backend_codec(backend) {
+            .Av1 => true
+            .Hevc => false
+            .H264 => false
+        }
+        if is_av1 { return 0u64 }
+        return 1u64
+    }
+    1u64
+}
+
+pub fn auto_ring_cap_mib(total_mib: u64, avail_mib: u64) -> u64 {
+    let cap = total_mib / 16u64
+    if cap < 256u64 { cap = 256u64 }
+    if cap > 2048u64 { cap = 2048u64 }
+    let room = avail_mib / 4u64
+    if room < 256u64 { room = 256u64 }
+    if cap > room { cap = room }
+    cap
+}
+
+// Slot numbers come from AudioSource.index(). Speech tracks need less than a stereo mix.
+pub fn audio_bitrate(slot: u64) -> u64 {
+    if slot < 2u64 { 96000u64 } else { 128000u64 }
+}
+
+pub fn planned_audio_bps(set: bloop.settings.Settings) -> u64 {
+    if !set.game_mode { return audio_bitrate(0u64) + audio_bitrate(2u64) + audio_bitrate(3u64) }
+    audio_bitrate(0u64) + audio_bitrate(1u64) + audio_bitrate(2u64) + audio_bitrate(3u64)
+}
+
+pub fn clip_secs_for(set: bloop.settings.Settings, w: u64, h: u64, backend: bloop.encode.Backend) -> u64 {
+    let total = effective_bitrate_for(set, w, h, backend) + planned_audio_bps(set)
+    let by_cap = set.ring_mib * 1048576u64 * 8u64 / total
+    if by_cap < set.replay_secs { by_cap } else { set.replay_secs }
+}
+
+pub fn effective_clip_secs(set: bloop.settings.Settings, w: u64, h: u64) -> u64 {
+    clip_secs_for(set, w, h, .Av1Amf)
+}
+
+pub fn estimate_secs_mb(set: bloop.settings.Settings, w: u64, h: u64, secs: f64) -> f64 {
+    let total = effective_bitrate_bps(set, w, h) + planned_audio_bps(set)
+    total.to_f64() * secs / 8000000.0
+}
+
+pub fn estimate_replay_mb(set: bloop.settings.Settings, w: u64, h: u64) -> f64 {
+    estimate_secs_mb(set, w, h, set.replay_secs.to_f64())
+}
+
+test "RDNA4 Auto and manual presets" {
+    let set = bloop.settings.Settings {}
+    assert set.preset == 3u64
+    assert adapter_preset(0x10027550u64, set.preset, 1920u64, 1080u64, 60u64, .Av1Amf) == 2u64
+    assert adapter_preset(0x10027550u64, set.preset, 3440u64, 1440u64, 60u64, .Av1Amf) == 2u64
+    assert adapter_preset(0x10027590u64, set.preset, 3840u64, 2160u64, 60u64, .Av1Amf) == 0u64
+    assert adapter_preset(0x10027550u64, 0u64, 1920u64, 1080u64, 60u64, .Av1Amf) == 0u64
+    assert adapter_preset(0x10027550u64, set.preset, 3440u64, 1440u64, 60u64, .Av1Nvenc) == 0u64
+    assert adapter_preset(0u64, set.preset, 3440u64, 1440u64, 60u64, .Av1Amf) == 0u64
+}
+
+test "vendor order and audio budgets" {
+    assert bloop.encode.backend_id(backend_candidate(0u64, 0x10DE0000u64)) == 3
+    assert bloop.encode.backend_id(backend_candidate(3u64, 0x80860000u64)) == 7
+    assert bloop.encode.backend_id(backend_candidate(0u64, 0x10027550u64)) == 0
+    let set = bloop.settings.Settings { ring_mib: 32u64, fps: 60u64 }
+    assert planned_audio_bps(set) == 352000u64
+    assert clip_secs_for(set, 3440u64, 1440u64, .Av1Amf) == 11u64
+    assert clip_secs_for(set, 3440u64, 1440u64, .H264Amf) == 6u64
+    set.game_mode = true
+    assert planned_audio_bps(set) == 448000u64
+}
+
+test "auto bitrate 1440p av1" {
+    assert auto_bitrate(2560u64, 1440u64, 30u64) == 8533333u64
+    assert auto_bitrate(2560u64, 1440u64, 60u64) == 17066666u64
+    assert auto_bitrate_for(2560u64, 1440u64, 30u64, .H264Amf) == 14222222u64
+    assert auto_bitrate_for(2560u64, 1440u64, 30u64, .HevcAmf) == 11377777u64
+    assert auto_bitrate(1920u64, 1080u64, 30u64) == 4800000u64
+}
+
+test "auto ring cap formula" {
+    assert auto_ring_cap_mib(32768u64, 13824u64) == 2048u64
+    assert auto_ring_cap_mib(8192u64, 2048u64) == 512u64
+    assert auto_ring_cap_mib(4096u64, 512u64) == 256u64
+    assert auto_ring_cap_mib(0u64, 0u64) == 256u64
+}
+
+test "effective clip secs bounded by cap" {
+    let set = bloop.settings.Settings { bitrate_bps: 8000000u64, ring_mib: 8u64, replay_secs: 30u64 }
+    assert effective_clip_secs(set, 2560u64, 1440u64) == 8u64
+    let set2 = bloop.settings.Settings { bitrate_bps: 8000000u64, ring_mib: 2048u64, replay_secs: 30u64 }
+    assert effective_clip_secs(set2, 2560u64, 1440u64) == 30u64
+}
+
+test "auto bitrate ultrawide and tiers" {
+    assert auto_bitrate_for(3440u64, 1440u64, 30u64, .Av1Amf) == 11466666u64
+    assert auto_bitrate_for(3440u64, 1440u64, 60u64, .Av1Amf) == 22933333u64
+    assert auto_bitrate_for(3440u64, 1440u64, 30u64, .HevcNvenc) == 15288888u64
+    assert auto_bitrate_for(3440u64, 1440u64, 30u64, .H264Qsv) == 19111111u64
+    assert auto_bitrate_for(1920u64, 1080u64, 60u64, .Av1Nvenc) == 9600000u64
+    assert auto_bitrate_for(1280u64, 720u64, 30u64, .Av1Amf) == 2133333u64
+    assert auto_bitrate_for(3840u64, 2160u64, 60u64, .Av1Amf) == 38400000u64
+}
+
+test "effective preset explicit preserved" {
+    assert effective_preset(0u64, 3840u64, 2160u64, 60u64, .Av1Amf) == 0u64
+    assert effective_preset(1u64, 3840u64, 2160u64, 60u64, .Av1Amf) == 1u64
+    assert effective_preset(2u64, 3840u64, 2160u64, 60u64, .Av1Amf) == 2u64
+    assert effective_preset(9u64, 1920u64, 1080u64, 30u64, .Av1Amf) == 1u64
+}
+
+test "auto preset by pixel rate" {
+    assert effective_preset(3u64, 1920u64, 1080u64, 60u64, .Av1Amf) == 1u64
+    assert effective_preset(3u64, 2560u64, 1440u64, 60u64, .Av1Amf) == 0u64
+    assert effective_preset(3u64, 2560u64, 1440u64, 60u64, .HevcAmf) == 1u64
+    assert effective_preset(3u64, 3440u64, 1440u64, 60u64, .HevcAmf) == 0u64
+    assert effective_preset(3u64, 3440u64, 1440u64, 30u64, .Av1Nvenc) == 0u64
+    assert effective_preset(3u64, 1280u64, 720u64, 30u64, .H264Amf) == 1u64
+}
+
+test "effective bitrate for explicit wins" {
+    let set = bloop.settings.Settings { bitrate_bps: 5000000u64 }
+    assert effective_bitrate_for(set, 3440u64, 1440u64, .Av1Amf) == 5000000u64
+    let set0 = bloop.settings.Settings { fps: 60u64 }
+    assert effective_bitrate_for(set0, 1920u64, 1080u64, .HevcAmf) == 12800000u64
+}
+
+fn stage_str() -> str needs { bloop.capture.BloopCap } {
+    let b: Vec<u8> = Vec.filled<u8>(256u64, 0u8)
+    let n = bloop.capture.BloopCap.bloop_cap_stage(mut b.slice_mut(0u64, b.len()))
+    if n <= 0 { return "" }
+    bloop.settings.str_of(b, n)
+}
+
+fn even_down(v: u64) -> u64 {
+    if v % 2u64 == 1u64 { v - 1u64 } else { v }
+}
+
+pub fn video_size(w: u64, h: u64, limit: u64) -> (u64, u64) {
+    if limit == 0u64 || limit >= h { return (even_down(w), even_down(h)) }
+    let scaled = ((w * limit + h) / (2u64 * h)) * 2u64
+    (if scaled < 2u64 { 2u64 } else { scaled }, limit)
+}
+
+test "video size respects aspect and ceiling" {
+    let (w, h) = video_size(3440u64, 1440u64, 720u64)
+    assert w == 1720u64 && h == 720u64
+    let (a, b) = video_size(1280u64, 720u64, 1080u64)
+    assert a == 1280u64 && b == 720u64
+}
+
+fn ensure_buffers(mut p: Pipeline, w: u64, h: u64) {
+    let need = w * h * 4u64
+    if p.frame.len() != need {
+        p.frame = Vec.filled<u8>(need, 0u8)
+        p.have_frame = false
+    }
+    p.w = w
+    p.h = h
+}
+
+pub fn open_capture(mut p: Pipeline) -> (bool, str) needs { bloop.capture.BloopCap } {
+    if p.cap_open { return (true, "") }
+    let rc = bloop.capture.BloopCap.bloop_cap_open(0)
+    if rc != 0 {
+        return (false, "capture open failed rc=${rc} hr=${bloop.capture.hex32(bloop.capture.BloopCap.bloop_cap_last_hr())} stage=${stage_str()}")
+    }
+    let w = even_down(bloop.capture.BloopCap.bloop_cap_width().to_u64())
+    let h = even_down(bloop.capture.BloopCap.bloop_cap_height().to_u64())
+    if w == 0u64 || h == 0u64 {
+        let _c = bloop.capture.BloopCap.bloop_cap_close()
+        return (false, "capture reports 0x0 output")
+    }
+    ensure_buffers(mut p, w, h)
+    let f = bloop.capture.BloopCap.bloop_cap_qpc_freq()
+    if f > 0 { p.qpc_freq = f }
+    p.cap_open = true
+    (true, "")
+}
+
+pub fn close_capture(mut p: Pipeline) needs { bloop.capture.BloopCap } {
+    if p.cap_open {
+        let _c = bloop.capture.BloopCap.bloop_cap_close()
+        p.cap_open = false
+    }
+    p.have_frame = false
+}
+
+pub fn capture_step(mut p: Pipeline, timeout_ms: i32) -> i32 needs { bloop.capture.BloopCap } {
+    if !p.cap_open { return -10 }
+    let meta = bloop.capture.CapMeta {}
+    let flen = p.frame.len()
+    let r = bloop.capture.BloopCap.bloop_cap_next(timeout_ms, mut p.frame.slice_mut(0u64, flen), mut meta)
+    if r == 2 {
+        let mw = even_down(meta.width.to_u64())
+        let mh = even_down(meta.height.to_u64())
+        if mw > 0u64 && mh > 0u64 && (mw != p.w || mh != p.h) {
+            ensure_buffers(mut p, mw, mh)
+        }
+        let flen2 = p.frame.len()
+        r = bloop.capture.BloopCap.bloop_cap_next(16, mut p.frame.slice_mut(0u64, flen2), mut meta)
+    }
+    if r == 1 {
+        let mw = even_down(meta.width.to_u64())
+        let mh = even_down(meta.height.to_u64())
+        if mw > 0u64 && mh > 0u64 && (mw != p.w || mh != p.h) {
+            ensure_buffers(mut p, mw, mh)
+        }
+        p.frame_qpc = meta.frame_qpc
+        if p.frame_qpc == 0 { p.frame_qpc = meta.qpc }
+        if p.frame_qpc == 0 { p.frame_qpc = bloop.capture.BloopCap.bloop_cap_qpc_now() }
+        p.have_frame = true
+        p.frames_captured = p.frames_captured + 1u64
+    }
+    r
+}
+
+fn pts_at(p: Pipeline, qpc: i64) -> i64 {
+    if p.qpc_freq <= 0 { return 0 }
+    let d = qpc - p.epoch_qpc
+    let v = (d * p.fps.to_i64() + p.qpc_freq / 2) / p.qpc_freq
+    if v < 0 { 0 } else { v }
+}
+
+fn packet_secs(p: Pipeline, pkt: bloop.packet.Packet) -> f64 {
+    if pkt.stream == 0u64 {
+        pkt.pts.to_f64() / p.fps.to_f64()
+    } else {
+        pkt.pts.to_f64() / 48000.0
+    }
+}
+
+fn ring_drop_head_to(mut p: Pipeline, idx: u64) {
+    if idx == 0u64 || idx >= p.ring.packets.len() { return }
+    let kept: Vec<bloop.packet.Packet> = Vec.new<bloop.packet.Packet>()
+    let dropped: u64 = 0u64
+    for i in 0u64..idx {
+        dropped += p.ring.packets[i].bytes.len()
+    }
+    for i in idx..p.ring.packets.len() {
+        let .Some(pkt) = p.ring.packets.get_cloned(i) else { continue }
+        kept.push(pkt)
+    }
+    p.ring.packets = kept
+    if p.ring.bytes >= dropped { p.ring.bytes = p.ring.bytes - dropped } else { p.ring.bytes = 0u64 }
+}
+
+fn ring_first_key_after_head(p: Pipeline) -> u64 {
+    for i in 1u64..p.ring.packets.len() {
+        if p.ring.packets[i].stream == 0u64 && p.ring.packets[i].key { return i }
+    }
+    0u64
+}
+
+fn ring_trim_seconds(mut p: Pipeline) {
+    let cutoff = p.last_video_end_secs - p.replay_secs.to_f64() - 2.0
+    loop (guard: u64 = 0) {
+        if guard >= 4096u64 {
+            break ()
+        }
+        let k = ring_first_key_after_head(p)
+        if k == 0u64 || k >= p.ring.packets.len() {
+            break ()
+        }
+        let ksecs = packet_secs(p, p.ring.packets[k])
+        if ksecs <= cutoff {
+            ring_drop_head_to(mut p, k)
+        } else {
+            break ()
+        }
+        continue(guard + 1u64)
+    }
+}
+
+fn ring_push2(mut p: Pipeline, move pkt: bloop.packet.Packet) {
+    if p.ring.packets.len() == 0u64 && (pkt.stream != 0u64 || !pkt.key) { return }
+    p.ring.bytes += pkt.bytes.len()
+    p.ring.packets.push(move pkt)
+    loop (guard: u64 = 0) {
+        if (p.ring.bytes <= p.ring.cap_bytes && p.ring.packets.len() <= 262144u64) || guard >= 4096u64 {
+            break ()
+        }
+        let idx = ring_first_key_after_head(p)
+        if idx == 0u64 || idx >= p.ring.packets.len() {
+            p.ring = bloop.packet.ring_new(p.ring.cap_bytes)
+            break ()
+        }
+        ring_drop_head_to(mut p, idx)
+        continue(guard + 1u64)
+    }
+    ring_trim_seconds(mut p)
+}
+
+fn tb_for_stream(p: Pipeline, stream: u64) -> bloop.packet.Rational {
+    if stream == 0u64 {
+        bloop.packet.Rational { num: 1, den: p.fps.to_i64() }
+    } else {
+        bloop.packet.Rational { num: 1, den: 48000 }
+    }
+}
+
+// Audio encodes ahead of AV1. Release it on the video timeline so a
+// keyframe cut never loses the first audio packets or adds a trailing gap.
+fn emit_packet(mut p: Pipeline, move pkt: bloop.packet.Packet) -> i32 needs { bloop.encode.BloopEncode } {
+    if pkt.stream != 0u64 {
+        if p.pending_audio.len() >= 512u64 { return -124 }
+        p.pending_audio.push(move pkt)
+        return 0
+    }
+    let end48 = (pkt.pts + pkt.duration) * 48000 / p.fps.to_i64()
+    let rc = output_packet(mut p, move pkt)
+    let waiting: Vec<bloop.packet.Packet> = []
+    for i in 0u64..p.pending_audio.len() {
+        let .Some(audio) = p.pending_audio.get_cloned(i) else { continue }
+        if audio.pts < end48 {
+            let _audio = output_packet(mut p, move audio)
+        } else {
+            waiting.push(move audio)
+        }
+    }
+    p.pending_audio = waiting
+    rc
+}
+
+fn output_packet(mut p: Pipeline, move pkt: bloop.packet.Packet) -> i32 needs { bloop.encode.BloopEncode } {
+    if pkt.stream == 0u64 {
+        let end = (pkt.pts + pkt.duration).to_f64() / p.fps.to_f64()
+        if end > p.last_video_end_secs { p.last_video_end_secs = end }
+    }
+    if p.mode == 1u64 && !p.record_failed {
+        if p.record_origin < 0 && pkt.stream == 0u64 && pkt.key && pkt.pts >= p.record_from {
+            p.record_origin = pkt.pts
+        }
+        if p.record_origin >= 0 {
+            let offset = if pkt.stream == 0u64 { p.record_origin } else { p.record_origin * 48000 / p.fps.to_i64() }
+            if pkt.pts >= offset {
+                let tb = tb_for_stream(p, pkt.stream)
+                let q = bloop.packet.Packet { bytes: pkt.bytes.clone(), pts: pkt.pts - offset, dts: pkt.dts - offset, duration: pkt.duration, key: pkt.key, stream: pkt.stream }
+                let wrc = bloop.encode.mux_write_packet(q, tb, p.dst_tb)
+                if wrc < 0 { p.record_failed = true }
+            }
+        }
+    }
+    p.packets_out = p.packets_out + 1u64
+    ring_push2(mut p, move pkt)
+    0
+}
+
+fn drain_video(mut p: Pipeline) -> i32 needs { bloop.encode.BloopEncode } {
+    for _t in 0u64..64u64 {
+        let (rc, po) = bloop.encode.enc_recv(mut p.scratch, p.backend)
+        if rc > 0 {
+            let .Some(pkt) = po else { continue }
+            let wrc = emit_packet(mut p, move pkt)
+            if wrc < 0 { return wrc }
+        } else if rc == -2000 {
+            return -2000
+        } else if rc < -1 {
+            return rc
+        } else {
+            break
+        }
+    }
+    0
+}
+
+fn send_frame_at(mut p: Pipeline, pts: i64) -> i32 needs { bloop.encode.BloopEncode } {
+    let crc = bloop.encode.BloopEncode.bloop_scale_video(mut p.nv12.slice_mut(0u64, p.nv12.len()), p.frame.view_of(), p.w.to_i32(), p.h.to_i32(), p.video_w.to_i32(), p.video_h.to_i32())
+    if crc < 0 { return crc }
+    let wh = p.video_w * p.video_h
+    let force = pts >= p.next_key || (p.mode == 1u64 && pts == p.record_from)
+    let yview = p.nv12.view_of()[0u64..wh]
+    let uvview = p.nv12.view_of()[wh..p.nv12.len()]
+    let rc = bloop.encode.enc_send_nv12(p.video_w, p.video_h, pts, force, yview, uvview)
+    if rc >= 0 && force { p.next_key = pts + p.gop.to_i64() }
+    rc
+}
+
+fn send_due(mut p: Pipeline) -> i32 needs { bloop.encode.BloopEncode, bloop.capture.BloopCap } {
+    if !p.have_frame || !p.enc_open { return 0 }
+    let now = bloop.capture.BloopCap.bloop_cap_qpc_now()
+    let desired = pts_at(p, now)
+    if p.next_pts < 0 {
+        p.next_pts = pts_at(p, p.frame_qpc)
+    }
+    let rc: i32 = loop (done: u64 = 0, last_rc: i32 = 0) {
+        if p.next_pts > desired || done >= 4u64 {
+            break last_rc
+        } else {
+            let pts = p.next_pts
+            let src = send_frame_at(mut p, pts)
+            if src == -11 {
+                let drc = drain_video(mut p)
+                if drc < 0 { break drc }
+                src = send_frame_at(mut p, pts)
+            }
+            if src < 0 {
+                break src
+            }
+            p.next_pts = pts + 1
+            p.last_pts = pts
+            p.sent = p.sent + 1u64
+            let drc2 = drain_video(mut p)
+            if drc2 < 0 {
+                break drc2
+            }
+            continue(done + 1u64, 0)
+        }
+    }
+    if p.next_pts <= desired {
+        p.next_pts = desired + 1
+    }
+    rc
+}
+
+fn drain_aac_track(mut p: Pipeline, ti: u64) -> i32 needs { bloop.encode.BloopEncode } {
+    let .Some(track0) = p.tracks.get_cloned(ti) else { return -20 }
+    let slot = track0.slot
+    let stream = track0.stream
+    for _t in 0u64..32u64 {
+        let (rc, po) = bloop.encode.aac_recv(slot, mut p.ascratch)
+        if rc > 0 {
+            let .Some(pkt0) = po else { continue }
+            let pkt = pkt0
+            pkt.stream = stream
+            let wrc = emit_packet(mut p, move pkt)
+            if wrc < 0 { return wrc }
+        } else if rc == -2000 {
+            return -2000
+        } else if rc < -1 {
+            return rc
+        } else {
+            break
+        }
+    }
+    0
+}
+
+fn audio_step(mut p: Pipeline) -> i32 needs { bloop.audio.AudioNative, bloop.encode.BloopEncode } {
+    let epoch = bloop.audio.QpcEpoch { start_qpc: p.epoch_qpc, freq: p.qpc_freq }
+    let ntracks = p.tracks.len()
+    for ti in 0u64..ntracks {
+        let .Some(track) = p.tracks.get_cloned(ti) else { continue }
+        if track.handle < 0 { continue }
+        for _k in 0u64..8u64 {
+            let slen = p.audio_scratch.len()
+            let n = bloop.audio.AudioNative.bloop_audio_next(track.handle, mut p.audio_scratch.slice_mut(0u64, slen))
+            if n <= 0 { break }
+            let frames = n.to_u64()
+            let pcm_bytes = frames * track.ch.to_u64() * 2u64
+            let t = pcm_bytes
+            if t + 40u64 > slen { break }
+            let pcm: Vec<u8> = Vec.new<u8>()
+            for i in 0u64..pcm_bytes {
+                pcm.push(p.audio_scratch[i])
+            }
+            let view = p.audio_scratch.view_of()
+            let raw = bloop.audio.RawPacket {
+                source: track.source,
+                pcm: pcm,
+                frames: frames,
+                qpc_position: bloop.audio.get_i64le(view, t + 8u64),
+                device_position: bloop.audio.get_u64le(view, t + 16u64),
+                flags: bloop.audio.get_u64le(view, t + 24u64),
+            }
+            let stamp = p.stamps[ti]
+            let q = bloop.audio.packet_qpc(mut stamp, raw, epoch, track.rate.to_i64())
+            p.stamps[ti] = stamp
+            if raw.qpc_position > 0 && raw.qpc_position < epoch.start_qpc && q <= epoch.start_qpc {
+                continue
+            }
+            let pts48 = bloop.audio.QpcEpoch.units(epoch, q, 48000)
+            let src = bloop.encode.aac_send(track.slot, raw.pcm.view_of(), frames, pts48)
+            if src < 0 {
+                return src
+            }
+            let drc = drain_aac_track(mut p, ti)
+            if drc < 0 { return drc }
+        }
+    }
+    if ntracks > 0u64 && p.tracks[0u64].slot == 3u64 {
+        let now = bloop.audio.QpcEpoch.units(epoch, bloop.audio.AudioNative.bloop_audio_qpc_now(), 48000)
+        for _m in 0u64..16u64 {
+            let rc = bloop.encode.BloopEncode.bloop_mix_step(now - 5760)
+            if rc <= 0 { return rc }
+            let drc = drain_aac_track(mut p, 0u64)
+            if drc < 0 { return drc }
+        }
+    }
+    0
+}
+
+fn open_track(mut p: Pipeline, source: bloop.audio.AudioSource, handle: i32, label: str) -> bool needs { bloop.audio.AudioNative, bloop.encode.BloopEncode } {
+    let fmt = bloop.audio.read_format(handle)
+    if fmt.sample_rate == 0u32 || fmt.channels == 0u32 {
+        let _c = bloop.audio.AudioNative.bloop_audio_close(handle)
+        return false
+    }
+    // Desktop and game are mutually exclusive. Keep slot 3 for the default mix.
+    let slot = if source is .Desktop { 2u64 } else { source.index() }
+    let rc = bloop.encode.aac_open(slot, fmt.sample_rate.to_u64(), fmt.channels.to_u64(), audio_bitrate(slot))
+    if rc < 0 {
+        let _c2 = bloop.audio.AudioNative.bloop_audio_close(handle)
+        return false
+    }
+    let stream = p.tracks.len() + 1u64
+    p.tracks.push(AudioTrack { handle: handle, source: source, slot: slot, stream: stream, label: label.clone(), rate: fmt.sample_rate, ch: fmt.channels })
+    p.stamps.push(bloop.audio.StampState {})
+    true
+}
+
+pub fn audio_plan(mut p: Pipeline, set: bloop.settings.Settings) -> str needs { bloop.audio.AudioNative, bloop.encode.BloopEncode } {
+    let notes = ""
+    let rc = bloop.encode.aac_open(3u64, 48000u64, 2u64, audio_bitrate(3u64))
+    if rc >= 0 {
+        p.tracks.push(AudioTrack { slot: 3u64, stream: 1u64, label: "Mix" })
+        p.stamps.push(bloop.audio.StampState {})
+    } else {
+        notes = "Mix unavailable. "
+    }
+    let mh = bloop.audio.AudioNative.bloop_audio_open_mic()
+    p.mic_ready = mh >= 0 && open_track(mut p, .You, mh, "Microphone")
+    if !p.mic_ready { notes = "${notes}Microphone unavailable. " }
+    if set.game_mode {
+        if !open_track(mut p, .Friends, 100, "Discord") { notes = "${notes}Discord audio unavailable. " }
+        if !open_track(mut p, .Game, 101, "Game") { notes = "${notes}Game audio unavailable. " }
+    } else {
+        let dh = bloop.audio.AudioNative.bloop_audio_open_desktop()
+        if dh < 0 || !open_track(mut p, .Desktop, dh, "System") { notes = "${notes}System audio unavailable. " }
+    }
+    p.notes = notes.clone()
+    notes
+}
+
+fn close_audio(mut p: Pipeline) needs { bloop.audio.AudioNative, bloop.encode.BloopEncode } {
+    for track in p.tracks {
+        if track.slot < 99u64 {
+            let _rc = bloop.encode.aac_close(track.slot)
+        }
+        if track.handle >= 0 {
+            let _rc2 = bloop.audio.AudioNative.bloop_audio_close(track.handle)
+        }
+    }
+    p.tracks = Vec.new<AudioTrack>()
+    p.stamps = Vec.new<bloop.audio.StampState>()
+}
+
+fn record_error(move msg: str) -> (bool, str) needs { bloop.encode.BloopEncode } {
+    let _close = bloop.encode.mux_close()
+    (false, msg)
+}
+
+pub fn start_session(mut p: Pipeline, exe_dir: str, set: bloop.settings.Settings, recording: bool) -> (bool, str) needs { bloop.capture.BloopCap, bloop.encode.BloopEncode, bloop.audio.AudioNative, bloop.settings.BloopUtil, std.sys.Fs } {
+    if recording && p.mode == 2u64 { return start_recording(mut p, exe_dir, set) }
+    if p.mode != 0u64 {
+        return (false, "already recording")
+    }
+    close_capture(mut p)
+    let (cok, cmsg) = open_capture(mut p)
+    if !cok {
+        return (false, cmsg.clone())
+    }
+    let fps = if set.fps == 60u64 { 60u64 } else { 30u64 }
+    p.fps = fps
+    p.gop = fps
+    p.next_key = 0
+    let ew = p.w
+    let eh = p.h
+    let (vw, vh) = video_size(ew, eh, set.resolution)
+    p.video_w = vw
+    p.video_h = vh
+    p.nv12 = Vec.filled<u8>(vw * vh * 3u64 / 2u64, 0u8)
+    let opened = false
+    let last_rc: i32 = 0
+    p.adapter_id = bloop.capture.BloopCap.bloop_cap_adapter_id().to_u64()
+    let tried = ""
+    for ci in 0u64..9u64 {
+        let b = backend_candidate(ci, p.adapter_id)
+        if !bloop.encode.ff_encoder_exists(b) { continue }
+        let br = effective_bitrate_for(set, vw, vh, b)
+        let pr = adapter_preset(p.adapter_id, set.preset, vw, vh, fps, b)
+        let cfg = bloop.encode.EncoderConfig { backend: b, width: p.video_w, height: p.video_h, fps: fps, gop_frames: p.gop, bitrate_bps: br, preset: pr, tune_vbr: p.adapter_id == 0x10027550u64 && set.preset == 3u64 && set.bitrate_bps == 0u64 && vw * vh * fps <= 297216000u64, max_b_frames: 0u64 }
+        let erc = bloop.encode.enc_open(cfg)
+        if erc >= 0 {
+            p.backend = b
+            p.bitrate = br
+            opened = true
+            break
+        }
+        last_rc = erc
+        tried = "${tried}${bloop.encode.backend_name(b)} "
+    }
+    if !opened {
+        close_capture(mut p)
+        return (false, "no hardware encoder opened (tried ${tried}rc=${last_rc}: ${bloop.encode.ff_last_error()})")
+    }
+    p.enc_open = true
+    p.extradata = bloop.encode.enc_extradata()
+    let fq = bloop.capture.BloopCap.bloop_cap_qpc_freq()
+    if fq > 0 { p.qpc_freq = fq }
+    p.next_pts = -1
+    p.last_pts = -1
+    p.sent = 0u64
+    p.packets_out = 0u64
+    p.last_video_end_secs = 0.0
+    p.audio_error_noted = false
+    p.replay_secs = set.replay_secs
+    p.ring = bloop.packet.ring_new(set.ring_mib * 1048576u64)
+    let notes = audio_plan(mut p, set)
+    for _try in 0u64..6u64 {
+        if p.have_frame { break }
+        let prc = capture_step(mut p, 50)
+        if prc < 0 || p.w != ew || p.h != eh {
+            shutdown(mut p)
+            return (false, "Capture initialization failed")
+        }
+    }
+    if p.have_frame && p.frame_qpc > 0 {
+        p.epoch_qpc = p.frame_qpc
+    } else {
+        p.epoch_qpc = bloop.capture.BloopCap.bloop_cap_qpc_now()
+    }
+    p.rec_start_qpc = p.epoch_qpc
+    p.mode = 2u64
+    if recording { return start_recording(mut p, exe_dir, set) }
+    (true, "Buffering - ${bloop.encode.backend_name(p.backend)} ${vw}x${vh} @ ${fps}fps, bitrate ${p.bitrate} bps. ${notes}")
+}
+
+fn start_recording(mut p: Pipeline, exe_dir: str, set: bloop.settings.Settings) -> (bool, str) needs { bloop.capture.BloopCap, bloop.encode.BloopEncode, bloop.settings.BloopUtil, std.sys.Fs } {
+    let save_dir = bloop.settings.resolve_save_dir(set)
+    if save_dir == "" {
+        return record_error("Save folder unavailable. Choose a writable folder in Settings.")
+    }
+    let ext = "mp4"
+    let stamp = bloop.settings.wall_stamp()
+    p.final_path = bloop.settings.unique_path(save_dir.clone(), "Record ${stamp}", ext)
+    p.partial = "${p.final_path}.partial"
+    let mcfg = bloop.encode.MuxConfig { backend: p.backend, width: p.video_w, height: p.video_h, path: p.partial.clone(), extradata: p.extradata.clone() }
+    let mrc = bloop.encode.mux_alloc(mcfg)
+    if mrc < 0 {
+        return record_error("mux alloc failed rc=${mrc}: ${bloop.encode.ff_last_error()}")
+    }
+    let ntr = p.tracks.len()
+    for ti in 0u64..ntr {
+        let .Some(track) = p.tracks.get_cloned(ti) else { continue }
+        let idx = bloop.encode.mux_add_audio(track.slot, 48000u64, 2u64, audio_bitrate(track.slot), track.label.clone())
+        if idx < 0 {
+            return record_error("mux add audio (${track.label.clone()}) failed rc=${idx}: ${bloop.encode.ff_last_error()}")
+        }
+        let nt = track
+        nt.stream = idx.to_u64()
+        p.tracks[ti] = nt
+    }
+    let (hrc, dtb, _nbs, _vs) = bloop.encode.mux_write_header()
+    if hrc < 0 {
+        return record_error("mux write header failed rc=${hrc}: ${bloop.encode.ff_last_error()}")
+    }
+    p.dst_tb = dtb
+    p.record_from = if p.next_pts < 0 { 0 } else { p.next_pts }
+    p.record_origin = -1
+    p.record_failed = false
+    p.rec_start_qpc = bloop.capture.BloopCap.bloop_cap_qpc_now()
+    p.mode = 1u64
+    (true, p.notes.clone())
+}
+
+pub fn step_session(mut p: Pipeline, timeout_ms: i32) -> i32 needs { bloop.capture.BloopCap, bloop.encode.BloopEncode, bloop.audio.AudioNative } {
+    if p.mode == 0u64 { return 0 }
+    let width = p.w
+    let height = p.h
+    let crc = capture_step(mut p, timeout_ms)
+    if p.w != width || p.h != height { return -122 }
+    if crc < 0 { return crc }
+    let src = send_due(mut p)
+    if src < 0 { return src }
+    let arc = audio_step(mut p)
+    if arc == -124 { return arc }
+    if arc < 0 && !p.audio_error_noted {
+        p.audio_error_noted = true
+        p.notes = "${p.notes}Audio encode error rc=${arc} - affected track muted, video continues. "
+    }
+    0
+}
+
+pub fn elapsed_secs(p: Pipeline) -> f64 needs { bloop.capture.BloopCap } {
+    if p.qpc_freq <= 0 || p.rec_start_qpc == 0 { return 0.0 }
+    let now = bloop.capture.BloopCap.bloop_cap_qpc_now()
+    (now - p.rec_start_qpc).to_f64() / p.qpc_freq.to_f64()
+}
+
+fn drain_tail(mut p: Pipeline) -> i32 needs { bloop.capture.BloopCap, bloop.encode.BloopEncode, bloop.audio.AudioNative } {
+    let out_rc: i32 = 0
+    for _i in 0u64..6u64 {
+        let _s1 = capture_step(mut p, 16)
+        let _s2 = send_due(mut p)
+        let _s3 = audio_step(mut p)
+        let _s4 = bloop.audio.AudioNative.bloop_audio_sleep_ms(16)
+    }
+    let _s5 = release_pending(mut p)
+    out_rc
+}
+
+fn release_pending(mut p: Pipeline) -> i32 needs { bloop.encode.BloopEncode } {
+    let out_rc: i32 = 0
+    for i in 0u64..p.pending_audio.len() {
+        let .Some(audio) = p.pending_audio.get_cloned(i) else { continue }
+        let _s6 = output_packet(mut p, move audio)
+    }
+    p.pending_audio = Vec.new<bloop.packet.Packet>()
+    out_rc
+}
+
+pub fn stop_recording(mut p: Pipeline) -> (bool, str) needs { bloop.audio.AudioNative, bloop.encode.BloopEncode, bloop.capture.BloopCap } {
+    if p.mode != 1u64 {
+        return (false, "Record is not running")
+    }
+    let _dp = drain_tail(mut p)
+    for ti in 0u64..p.tracks.len() {
+        let .Some(tr) = p.tracks.get_cloned(ti) else { continue }
+        let _f1 = bloop.encode.aac_flush(tr.slot)
+        let _d1 = drain_aac_track(mut p, ti)
+        let _c1 = bloop.encode.aac_close(tr.slot)
+        let _o1 = bloop.encode.aac_open(tr.slot, tr.rate.to_u64(), tr.ch.to_u64(), audio_bitrate(tr.slot))
+    }
+    let _rp = release_pending(mut p)
+    let mrc = bloop.encode.mux_close()
+    p.mode = 2u64
+    if p.record_failed || p.record_origin < 0 {
+        return (false, "Recording incomplete. Partial file kept.")
+    }
+    if mrc < 0 {
+        return (false, "mux close failed rc=${mrc}: ${bloop.encode.ff_last_error()} - partial kept at ${p.partial}")
+    }
+    let rrc = bloop.encode.ff_rename(p.partial.clone(), p.final_path.clone())
+    if rrc < 0 {
+        return (false, "publish failed rc=${rrc}: ${bloop.encode.ff_last_error()} - partial kept at ${p.partial}")
+    }
+    (true, "Saved ${p.final_path}")
+}
+
+pub fn shutdown(mut p: Pipeline) needs { bloop.audio.AudioNative, bloop.encode.BloopEncode, bloop.capture.BloopCap } {
+    if p.mode == 1u64 {
+        let _record = stop_recording(mut p)
+    }
+    close_audio(mut p)
+    if p.enc_open {
+        let _c = bloop.encode.enc_close()
+        p.enc_open = false
+    }
+    close_capture(mut p)
+    p.mode = 0u64
+    p.pending_audio = []
+    p.ring = bloop.packet.ring_new(p.ring.cap_bytes)
+}
+
+fn frame_has_content(p: Pipeline) -> bool {
+    let n = p.frame.len()
+    if n == 0u64 { return false }
+    let i: u64 = 0u64
+    while i + 2u64 < n {
+        if p.frame[i] != 0u8 || p.frame[i + 1u64] != 0u8 || p.frame[i + 2u64] != 0u8 {
+            return true
+        }
+        i = i + 16384u64
+    }
+    false
+}
+
+pub fn screenshot(mut p: Pipeline, exe_dir: str, set: bloop.settings.Settings) -> (bool, str) needs { bloop.capture.BloopCap, bloop.encode.BloopEncode, bloop.settings.BloopUtil, std.sys.Fs } {
+    if p.mode == 0u64 { close_capture(mut p) }
+    let (ready, err) = open_capture(mut p)
+    if !ready { return (false, err.clone()) }
+    if !frame_has_content(p) {
+        let last_rc: i32 = 0
+        for _try in 0u64..12u64 {
+            let r = capture_step(mut p, 60)
+            last_rc = r
+            if r == 1 && frame_has_content(p) {
+                break
+            }
+        }
+        if last_rc != 1 && !p.have_frame {
+            return (false, "screenshot: no frame captured rc=${last_rc} hr=${bloop.capture.hex32(bloop.capture.BloopCap.bloop_cap_last_hr())} stage=${stage_str()}")
+        }
+    }
+    let save_dir = bloop.settings.resolve_save_dir(set)
+    if save_dir == "" {
+        return (false, "Save folder unavailable. Choose a writable folder in Settings.")
+    }
+    let stamp = bloop.settings.wall_stamp()
+    if set.shot_fmt == "JPG" {
+        let path = bloop.settings.unique_path(save_dir.clone(), "Screenshot ${stamp}", "jpg")
+        let rc = bloop.encode.write_jpeg(path.clone(), p.frame.view_of(), p.w, p.h, 3u64)
+        if rc < 0 {
+            return (false, "screenshot JPG failed rc=${rc}: ${bloop.encode.ff_last_error()} ( needs provisioned FFmpeg runtime)")
+        }
+        return (true, "Saved ${path}")
+    }
+    let path = bloop.settings.unique_path(save_dir.clone(), "Screenshot ${stamp}", "png")
+    let ok = bloop.capture.write_png_bgra(path.clone(), p.frame.view_of(), p.w, p.h)
+    if !ok {
+        return (false, "screenshot PNG write failed: ${path}")
+    }
+    (true, "Saved ${path}")
+}
+
+fn audio_for_stream(p: Pipeline, stream: u64) -> (str, u64) {
+    for t in p.tracks {
+        if t.stream == stream { return (t.label.clone(), audio_bitrate(t.slot)) }
+    }
+    ("Audio", 128000u64)
+}
+
+fn map_contains(map_old: Vec<u64>, old: u64) -> bool {
+    for i in 0u64..map_old.len() {
+        if map_old[i] == old { return true }
+    }
+    false
+}
+
+fn new_stream_for(map_old: Vec<u64>, map_new: Vec<u64>, old: u64) -> u64 {
+    for i in 0u64..map_old.len() {
+        if map_old[i] == old { return map_new[i] }
+    }
+    old
+}
+
+pub fn save_replay(mut p: Pipeline, exe_dir: str, set: bloop.settings.Settings) -> (bool, str) needs { bloop.encode.BloopEncode, bloop.settings.BloopUtil, std.sys.Fs, bloop.capture.BloopCap, bloop.audio.AudioNative } {
+    if p.mode == 0u64 { return (false, "Capture unavailable - retrying") }
+    let _dp2 = drain_tail(mut p)
+    if p.ring.packets.len() == 0u64 { return (false, "Clip warming up") }
+    let _clip = bloop.encode.BloopEncode.bloop_mux_select(1)
+    let result = write_clip(p, exe_dir, set)
+    let _record = bloop.encode.BloopEncode.bloop_mux_select(0)
+    result
+}
+
+fn write_clip(p: Pipeline, exe_dir: str, set: bloop.settings.Settings) -> (bool, str) needs { bloop.encode.BloopEncode, bloop.settings.BloopUtil, std.sys.Fs } {
+    let end_secs = p.last_video_end_secs
+    if end_secs <= 0.0 {
+        return (false, "Clip ring has no video yet")
+    }
+    let cutoff = end_secs - set.replay_secs.to_f64()
+    let best_idx: i64 = -1
+    let best_err: f64 = -1.0
+    for i in 0u64..p.ring.packets.len() {
+        let pkt = p.ring.packets[i]
+        if pkt.stream == 0u64 && pkt.key {
+            let ksecs = pkt.pts.to_f64() / p.fps.to_f64()
+            let err = cutoff - ksecs
+            if err < 0.0 { err = 0.0 - err }
+            if best_idx < 0 || err < best_err {
+                best_idx = i.to_i64()
+                best_err = err
+            }
+        }
+    }
+    if best_idx < 0 {
+        return (false, "Clip ring has no keyframe yet")
+    }
+    let start_idx = best_idx.to_u64()
+    let first = p.ring.packets[start_idx]
+    let origin_v_dts = first.dts
+    let origin_secs = first.pts.to_f64() / p.fps.to_f64()
+    let end48 = (end_secs * 48000.0).round().to_i64()
+    let origin48 = (origin_secs * 48000.0).round().to_i64()
+    let save_dir = bloop.settings.resolve_save_dir(set)
+    if save_dir == "" {
+        return (false, "Save folder unavailable. Choose a writable folder in Settings.")
+    }
+    let ext = "mp4"
+    let stamp = bloop.settings.wall_stamp()
+    let final_path = bloop.settings.unique_path(save_dir.clone(), "Clip ${stamp}", ext)
+    let partial = "${final_path}.partial"
+    let mcfg = bloop.encode.MuxConfig { backend: p.backend, width: p.video_w, height: p.video_h, path: partial.clone(), extradata: p.extradata.clone() }
+    let mrc = bloop.encode.mux_alloc(mcfg)
+    if mrc < 0 {
+        return record_error("Clip mux alloc failed rc=${mrc}: ${bloop.encode.ff_last_error()}")
+    }
+    let map_old: Vec<u64> = Vec.new<u64>()
+    let map_new: Vec<u64> = Vec.new<u64>()
+    for track in p.tracks {
+        let present = false
+        for i in start_idx..p.ring.packets.len() {
+            if p.ring.packets[i].stream == track.stream { present = true; break }
+        }
+        if present {
+            let (label, rate) = audio_for_stream(p, track.stream)
+            let idx = bloop.encode.mux_add_audio(track.slot, 48000u64, 2u64, rate, label.clone())
+            if idx < 0 {
+                let _mc = bloop.encode.mux_close()
+                return (false, "Clip mux add audio (${label.clone()}) failed rc=${idx}: ${bloop.encode.ff_last_error()}")
+            }
+            map_old.push(track.stream)
+            map_new.push(idx.to_u64())
+        }
+    }
+    let (hrc, dtb, _nbs, _vs) = bloop.encode.mux_write_header()
+    if hrc < 0 {
+        let _mc2 = bloop.encode.mux_close()
+        return (false, "Clip mux header failed rc=${hrc}: ${bloop.encode.ff_last_error()}")
+    }
+    let vtb = bloop.packet.Rational { num: 1, den: p.fps.to_i64() }
+    let atb = bloop.packet.Rational { num: 1, den: 48000 }
+    let wrote: u64 = 0u64
+    let wrc: i32 = 0
+    for i in start_idx..p.ring.packets.len() {
+        let .Some(pkt0) = p.ring.packets.get_cloned(i) else { continue }
+        if pkt0.stream == 0u64 {
+            let q = bloop.packet.Packet {
+                bytes: pkt0.bytes.clone(),
+                pts: pkt0.pts - origin_v_dts,
+                dts: pkt0.dts - origin_v_dts,
+                duration: pkt0.duration,
+                key: pkt0.key,
+                stream: 0u64,
+            }
+            wrc = bloop.encode.mux_write_packet(q, vtb, dtb)
+        } else {
+            if pkt0.pts < origin48 || pkt0.pts >= end48 {
+                continue
+            }
+            let apts = pkt0.pts - origin48
+            let adts = pkt0.dts - origin48
+            let ns = new_stream_for(map_old.clone(), map_new.clone(), pkt0.stream)
+            let q = bloop.packet.Packet {
+                bytes: pkt0.bytes.clone(),
+                pts: apts,
+                dts: adts,
+                duration: pkt0.duration,
+                key: false,
+                stream: ns,
+            }
+            wrc = bloop.encode.mux_write_packet(q, atb, dtb)
+        }
+        if wrc < 0 {
+            let _mc3 = bloop.encode.mux_close()
+            return (false, "Clip mux write failed rc=${wrc}: ${bloop.encode.ff_last_error()} - partial kept at ${partial}")
+        }
+        wrote = wrote + 1u64
+    }
+    let crc = bloop.encode.mux_close()
+    if crc < 0 {
+        return (false, "Clip mux close failed rc=${crc}: ${bloop.encode.ff_last_error()} - partial kept at ${partial}")
+    }
+    let rrc = bloop.encode.ff_rename(partial.clone(), final_path.clone())
+    if rrc < 0 {
+        return (false, "Clip publish failed rc=${rrc}: ${bloop.encode.ff_last_error()} - partial kept at ${partial}")
+    }
+    let dur = end_secs - origin_secs
+    (true, "Saved ${final_path} (${bloop.settings.fmt_mb(dur)}s from keyframe, ${wrote} packets)")
+}

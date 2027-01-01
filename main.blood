@@ -1,0 +1,1229 @@
+namespace bloop
+
+pub extern service BloopTray {
+    fn bloop_menu_theme(dark: i32) -> i32 = "bloop_menu_theme"
+    fn bloop_helper_start() -> i32 = "bloop_helper_start"
+    fn bloop_helper_stop() -> i32 = "bloop_helper_stop"
+    fn bloop_helper_last_error() -> i32 = "bloop_helper_last_error"
+    fn bloop_helper_running() -> i32 = "bloop_helper_running"
+    fn bloop_tray_action() -> i32 = "bloop_tray_action"
+    fn bloop_hotkey_set(slot: i32, mods: i32, vk: i32) -> i32 = "bloop_hotkey_set"
+    fn bloop_hotkey_count(slot: i32) -> i32 = "bloop_hotkey_count"
+    fn bloop_capture_begin() -> i32 = "bloop_capture_begin"
+    fn bloop_capture_poll(mut buf: [u8]) -> i32 = "bloop_capture_poll"
+    fn bloop_capture_cancel() -> i32 = "bloop_capture_cancel"
+    fn bloop_exe_dir(mut buf: [u8], interactive: i32) -> i32 = "bloop_exe_dir"
+    fn bloop_pick_folder_async() -> i32 = "bloop_pick_folder_async"
+    fn bloop_pick_folder_poll(mut buf: [u8]) -> i32 = "bloop_pick_folder_poll"
+}
+
+pub extern service BloopScreen {
+    fn bloop_cap_probe_size(mut buf: [u8]) -> i32 = "bloop_cap_probe_size"
+}
+
+@derive(Eq)
+pub enum Msg {
+    Tick
+    CloseTray
+    ToggleDetail
+    Shot
+    RecToggle
+    ReplaySave
+    Advanced
+    Back
+    Quit
+    SetupNext
+    SetupPrev
+    SetupFinish
+    TabSet(u64)
+    ToggleGame
+    SetResolution(u64)
+    ToggleAutostart
+    SetTheme(str)
+    SetFps(u64)
+    CyclePreset
+    SetShotFmt(str)
+    FDuration(str)
+    FBitrate(str)
+    PickFolder
+    CaptureBegin(u64)
+    CaptureClear(u64)
+    CaptureCancel
+    RetryRuntime
+    RedoSetup
+}
+
+pub struct State {
+    set: bloop.settings.Settings = bloop.settings.Settings {}
+    exe_dir: str = ""
+    default_folder: str = ""
+    face: u64 = 1u64
+    setup_step: u64 = 0u64
+    tab: u64 = 0u64
+    retry_at: i64 = 0
+    reconfigure_at: i64 = 0
+    status: str = "starting"
+    notice: str = ""
+    pending: u64 = 0u64
+    detail_open: bool = false
+    detail: str = ""
+    runtime_ok: bool = false
+    runtime_msg: str = ""
+    rec_clock: str = "0:00"
+    f_duration: str = "30"
+    f_bitrate: str = "0"
+    pick_pending: bool = false
+    probe_w: u64 = 0u64
+    probe_h: u64 = 0u64
+    ram_total_mib: u64 = 0u64
+    ram_avail_mib: u64 = 0u64
+    tray_ready: bool = false
+    visible: bool = true
+    capture_slot: i64 = -1i64
+    seen0: i64 = 0
+    seen1: i64 = 0
+    seen2: i64 = 0
+    pipe: bloop.pipeline.Pipeline = bloop.pipeline.Pipeline {}
+}
+
+fn exe_dir(interactive: i32) -> str needs { BloopTray } {
+    let buf: Vec<u8> = Vec.filled<u8>(1024u64, 0u8)
+    let n = BloopTray.bloop_exe_dir(mut buf.slice_mut(0u64, buf.len()), interactive)
+    if n <= 0 { return "" }
+    bloop.settings.str_of(buf, n)
+}
+
+fn fmt_clock(secs: f64) -> str {
+    if secs <= 0.0 { return "0:00" }
+    let total = secs.to_i64()
+    let m = total / 60
+    let ss = total % 60
+    let s2 = if ss < 10 { "0${ss}" } else { "${ss}" }
+    "${m}:${s2}"
+}
+
+fn str_has(s: str, needle: str) -> bool {
+    let n = needle.len()
+    let m = s.len()
+    if n == 0u64 || m < n { return false }
+    let i: u64 = 0u64
+    while i + n <= m {
+        if s.is_char_boundary(i) && s.is_char_boundary(i + n) && s[i..i + n] == needle { return true }
+        i = i + 1u64
+    }
+    false
+}
+
+fn probe_screen() -> (u64, u64) needs { BloopScreen } {
+    let buf: Vec<u8> = Vec.filled<u8>(64u64, 0u8)
+    let n = BloopScreen.bloop_cap_probe_size(mut buf.slice_mut(0u64, buf.len()))
+    if n <= 0 { return (0u64, 0u64) }
+    let t = bloop.settings.str_of(buf, n)
+    let parts = t.split("x")
+    if parts.len() != 2u64 { return (0u64, 0u64) }
+    let w = bloop.settings.parse_u64_opt(parts[0].clone())
+    let h = bloop.settings.parse_u64_opt(parts[1].clone())
+    match w {
+        .Some(wv) => {
+            match h {
+                .Some(hv) => return (wv, hv)
+                .None => {}
+            }
+        }
+        .None => {}
+    }
+    (0u64, 0u64)
+}
+
+fn auto_cap_mib() -> u64 needs { bloop.settings.BloopUtil } {
+    let total = bloop.settings.BloopUtil.bloop_ram_total_mib()
+    let avail = bloop.settings.BloopUtil.bloop_ram_avail_mib()
+    let t = if total > 0i64 { total.to_u64() } else { 0u64 }
+    let a = if avail > 0i64 { avail.to_u64() } else { 0u64 }
+    bloop.pipeline.auto_ring_cap_mib(t, a)
+}
+
+fn native_w(s: State) -> u64 {
+    if s.pipe.w > 0u64 { return s.pipe.w }
+    if s.probe_w > 0u64 { return s.probe_w }
+    1920u64
+}
+
+fn native_h(s: State) -> u64 {
+    if s.pipe.h > 0u64 { return s.pipe.h }
+    if s.probe_h > 0u64 { return s.probe_h }
+    1080u64
+}
+
+fn draw_w(s: State) -> u64 {
+    let (w, _) = bloop.pipeline.video_size(native_w(s), native_h(s), s.set.resolution)
+    w
+}
+
+fn draw_h(s: State) -> u64 {
+    let (_, h) = bloop.pipeline.video_size(native_w(s), native_h(s), s.set.resolution)
+    h
+}
+
+fn save_dir_text(s: State) -> str {
+    if s.set.save_dir == "" {
+        if s.default_folder == "" { return "Choose a save folder" }
+        return save_path_text(s.default_folder.clone())
+    }
+    save_path_text(s.set.save_dir.clone())
+}
+
+fn save_path_text(value: str) -> str {
+    let path = value.clone()
+    if path.len() <= 38u64 { return path }
+    let i = path.len() - 34u64
+    while !path.is_char_boundary(i) { i = i + 1u64 }
+    "…${path[i..path.len()]}"
+}
+
+fn eff_secs(s: State) -> u64 {
+    bloop.pipeline.clip_secs_for(s.set, draw_w(s), draw_h(s), s.pipe.backend)
+}
+
+fn sync_fields(mut s: State) {
+    s.f_duration = "${s.set.replay_secs}"
+    s.f_bitrate = if s.set.bitrate_bps == 0u64 { "0" } else { "${s.set.bitrate_bps / 1000000u64}.${(s.set.bitrate_bps % 1000000u64) / 100000u64}" }
+}
+
+fn save_now(s: State) -> bool needs { std.sys.Fs, bloop.settings.BloopUtil } {
+    bloop.settings.save_settings(s.exe_dir.clone(), s.set)
+}
+
+fn apply_one_hotkey(slot: i32, text: str) -> str needs { BloopTray } {
+    let t = text.trim()
+    if t == "" {
+        let rc0 = BloopTray.bloop_hotkey_set(slot, 0, 0)
+        if rc0 != 0 { return "clear failed gle=${rc0}" }
+        return ""
+    }
+    let (mods, vk, ok) = bloop.settings.parse_hotkey(t.clone())
+    if !ok {
+        return "could not be read (set it again in setup)"
+    }
+    let rc = BloopTray.bloop_hotkey_set(slot, mods, vk)
+    if rc != 0 {
+        return "register '${t}' failed gle=${rc} (already taken?)"
+    }
+    ""
+}
+
+fn register_all_hotkeys(mut s: State) needs { BloopTray } {
+    let e0 = apply_one_hotkey(0, s.set.hot_shot.clone())
+    let e1 = apply_one_hotkey(1, s.set.hot_rec.clone())
+    let e2 = apply_one_hotkey(2, s.set.hot_replay.clone())
+    let msg = ""
+    if e0 != "" { msg = "Screenshot hotkey: ${e0} " }
+    if e1 != "" { msg = "${msg}Record hotkey: ${e1} " }
+    if e2 != "" { msg = "${msg}Clip hotkey: ${e2} " }
+    if msg != "" {
+        s.notice = msg
+    }
+    s.seen0 = BloopTray.bloop_hotkey_count(0).to_i64()
+    s.seen1 = BloopTray.bloop_hotkey_count(1).to_i64()
+    s.seen2 = BloopTray.bloop_hotkey_count(2).to_i64()
+}
+
+fn slot_name(which: u64) -> str {
+    if which == 0u64 { "Screenshot" } else if which == 1u64 { "Record" } else { "Clip" }
+}
+
+fn slot_text(s: State, which: u64) -> str {
+    if which == 0u64 { s.set.hot_shot.clone() } else if which == 1u64 { s.set.hot_rec.clone() } else { s.set.hot_replay.clone() }
+}
+
+fn slot_set_text(mut s: State, which: u64, text: str) {
+    if which == 0u64 {
+        s.set.hot_shot = text.clone()
+    } else if which == 1u64 {
+        s.set.hot_rec = text.clone()
+    } else {
+        s.set.hot_replay = text.clone()
+    }
+}
+
+fn is_capturing(s: State, which: u64) -> bool {
+    s.capture_slot == which.to_i64()
+}
+
+fn apply_captured(mut s: State, which: u64, text: str) needs { BloopTray, std.sys.Fs, bloop.settings.BloopUtil } {
+    let (mods, vk, ok) = bloop.settings.parse_hotkey(text.clone())
+    if !ok {
+        s.status = "Shortcut not understood - kept previous"
+        s.notice = "'${text}' could not be read - previous shortcut kept"
+        return
+    }
+    let j: u64 = 0u64
+    while j < 3u64 {
+        if j != which {
+            let other = slot_text(s, j)
+            if other != "" {
+                let (om, ov, ook) = bloop.settings.parse_hotkey(other.clone())
+                if ook && om == mods && ov == vk {
+                    s.status = "Shortcut already in use - kept previous"
+                    s.notice = "${text} is already the ${slot_name(j)} shortcut - previous kept"
+                    return
+                }
+            }
+        }
+        j = j + 1u64
+    }
+    let slot: i32 = which.to_i32()
+    let rc = BloopTray.bloop_hotkey_set(slot, mods, vk)
+    if rc != 0 {
+        s.status = "Shortcut could not be registered - kept previous"
+        s.notice = "${text} is already taken by another app (gle=${rc}) - previous kept"
+        return
+    }
+    slot_set_text(mut s, which, text.clone())
+    if !save_now(s) {
+        s.status = "Shortcut active for this session only"
+        s.notice = "Could not save bloop-settings.json"
+        return
+    }
+    s.status = "${slot_name(which)} shortcut: ${text}"
+    s.notice = ""
+}
+
+fn ensure_runtime_now(mut s: State) -> bool needs { bloop.encode.BloopEncode, bloop.settings.BloopUtil, std.sys.Fs } {
+    if s.runtime_ok { return true }
+    s.status = "Checking bundled media files..."
+    let (ok, msg) = bloop.provision.ensure_runtime(s.exe_dir.clone())
+    s.runtime_ok = ok
+    s.runtime_msg = msg.clone()
+    if ok {
+        s.status = "FFmpeg runtime ready - ${msg}"
+    } else {
+        s.status = msg.clone()
+    }
+    ok
+}
+
+fn do_screenshot(mut s: State) needs { bloop.capture.BloopCap, bloop.encode.BloopEncode, bloop.settings.BloopUtil, std.sys.Fs } {
+    if s.set.shot_fmt == "JPG" && !s.runtime_ok {
+        let ready = ensure_runtime_now(mut s)
+        if !ready {
+            s.status = "Screenshot JPG needs FFmpeg runtime: ${s.runtime_msg}"
+            return
+        }
+    }
+    let (ok, msg) = bloop.pipeline.screenshot(mut s.pipe, s.exe_dir.clone(), s.set)
+    if ok {
+        s.status = "Saved screenshot"
+        s.detail = msg.clone()
+        s.notice = ""
+    } else {
+        s.status = "Screenshot failed"
+        s.detail = msg.clone()
+    }
+    s.detail_open = !ok
+}
+
+fn do_rec_toggle(mut s: State) needs { bloop.capture.BloopCap, bloop.encode.BloopEncode, bloop.audio.AudioNative, bloop.settings.BloopUtil, std.sys.Fs } {
+    if s.pipe.mode == 1u64 {
+        let (ok, msg) = bloop.pipeline.stop_recording(mut s.pipe)
+        s.status = if ok { "Record stopped" } else { "Record stop FAILED" }
+        s.detail = msg.clone()
+        return
+    }
+    if s.pipe.mode == 0u64 {
+        s.notice = "Capture unavailable - retrying"
+        return
+    }
+    s.notice = ""
+    let (ok, msg) = bloop.pipeline.start_session(mut s.pipe, s.exe_dir.clone(), s.set, true)
+    s.status = if ok { "Record" } else { "Record failed to start" }
+    s.detail = msg.clone()
+    s.detail_open = !ok
+}
+
+fn capture_changed(mut s: State) needs { bloop.capture.BloopCap } {
+    s.reconfigure_at = bloop.capture.BloopCap.bloop_cap_qpc_now() + s.pipe.qpc_freq / 2
+}
+
+fn maintain_capture(mut s: State) needs { bloop.capture.BloopCap, bloop.encode.BloopEncode, bloop.audio.AudioNative, bloop.settings.BloopUtil, std.sys.Fs } {
+    let now = bloop.capture.BloopCap.bloop_cap_qpc_now()
+    if s.pipe.mode != 1u64 && s.reconfigure_at > 0 && now >= s.reconfigure_at {
+        bloop.pipeline.shutdown(mut s.pipe)
+        s.retry_at = 0
+        s.reconfigure_at = 0
+    }
+    if s.pipe.mode == 0u64 {
+        if now < s.retry_at { return }
+        s.retry_at = now + 5 * bloop.capture.BloopCap.bloop_cap_qpc_freq()
+        if !ensure_runtime_now(mut s) { return }
+        let (ok, msg) = bloop.pipeline.start_session(mut s.pipe, s.exe_dir.clone(), s.set, false)
+        s.detail = msg.clone()
+        if !ok {
+            s.status = "Capture failed - retrying"
+            return
+        }
+        s.status = "Ready"
+        s.retry_at = 0
+    }
+    let rc = bloop.pipeline.step_session(mut s.pipe, 2)
+    if s.status == "Waiting for video" && s.pipe.ring.packets.len() > 0u64 { s.status = "Ready" }
+    if rc < 0 {
+        if s.pipe.mode == 1u64 {
+            let (_ok, result) = bloop.pipeline.stop_recording(mut s.pipe)
+            s.notice = result.clone()
+        }
+        bloop.pipeline.shutdown(mut s.pipe)
+        s.status = "Capture failed - retrying"
+        s.detail = "Capture/encode error rc=${rc}"
+        s.retry_at = now + 5 * s.pipe.qpc_freq
+    } else if s.pipe.mode == 1u64 {
+        if s.pipe.record_failed {
+            let (_ok, result) = bloop.pipeline.stop_recording(mut s.pipe)
+            s.notice = result.clone()
+            s.status = "Record failed"
+        } else {
+            s.rec_clock = fmt_clock(bloop.pipeline.elapsed_secs(s.pipe))
+        }
+    }
+}
+
+fn handle_clip_hotkey(mut s: State, count: i64) needs { bloop.capture.BloopCap, bloop.encode.BloopEncode, bloop.settings.BloopUtil, std.sys.Fs, bloop.audio.AudioNative } {
+    if count != s.seen2 {
+        s.seen2 = count
+        do_replay_save(mut s)
+    }
+}
+
+fn do_replay_save(mut s: State) needs { bloop.capture.BloopCap, bloop.encode.BloopEncode, bloop.settings.BloopUtil, std.sys.Fs, bloop.audio.AudioNative } {
+    if s.pipe.mode == 0u64 { return }
+    if s.pipe.ring.packets.len() == 0u64 {
+        s.status = "Waiting for video"
+        return
+    }
+    let (ok, msg) = bloop.pipeline.save_replay(mut s.pipe, s.exe_dir.clone(), s.set)
+    s.notice = if ok { "Clip saved" } else { msg.clone() }
+    s.status = if ok { "Clip saved" } else { "Clip save failed" }
+    s.detail = msg.clone()
+}
+
+fn palette(dark: bool) -> (ui.Color, ui.Color, ui.Color, ui.Color, ui.Color, ui.Color, ui.Color) {
+    if dark {
+        (
+            ui.Color.srgb(14, 10, 11, 1.0),
+            ui.Color.srgb(37, 24, 31, 1.0),
+            ui.Color.srgb(46, 34, 38, 1.0),
+            ui.Color.srgb(105, 58, 67, 1.0),
+            ui.Color.srgb(243, 227, 224, 1.0),
+            ui.Color.srgb(185, 159, 163, 1.0),
+            ui.Color.srgb(249, 114, 110, 1.0),
+        )
+    } else {
+        (
+            ui.Color.srgb(239, 220, 214, 1.0),
+            ui.Color.srgb(243, 227, 224, 1.0),
+            ui.Color.srgb(243, 227, 224, 1.0),
+            ui.Color.srgb(201, 173, 168, 1.0),
+            ui.Color.srgb(34, 22, 25, 1.0),
+            ui.Color.srgb(108, 65, 70, 1.0),
+            ui.Color.srgb(168, 30, 58, 1.0),
+        )
+    }
+}
+
+fn deepred() -> ui.Color { ui.Color.srgb(168, 30, 58, 1.0) }
+fn cream() -> ui.Color { ui.Color.srgb(243, 227, 224, 1.0) }
+
+fn pbtn(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg, dark: bool) {
+    let (_, _, panel, bord, txt, _, _) = palette(dark)
+    let st = v.style(ui.Style.plain().with_bg(panel).with_color(txt).with_border(1.0, bord).with_pad(ui.Insets.all(6.0)))
+    v.button_styled(key, label, st, move msg)
+}
+
+fn abtn(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg, dark: bool) {
+    let (_, _, panel, _, _, _, acc) = palette(dark)
+    let st = v.style(ui.Style.plain().with_bg(panel).with_color(acc).with_border(1.0, acc).with_pad(ui.Insets.all(7.0)))
+    v.button_styled(key, label, st, move msg)
+}
+
+fn primary_btn(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let st = v.style(ui.Style.plain().with_bg(deepred()).with_color(cream()).with_pad(ui.Insets.all(8.0)))
+    v.button_styled(key, label, st, move msg)
+}
+
+fn toggle_btn(mut v: ui.View<Msg>, key: str, label: str, on: bool, move msg: Msg, dark: bool) {
+    let (_, _, panel, bord, _, dim, acc) = palette(dark)
+    let ink = if on { acc } else { dim }
+    let edge = if on { acc } else { bord }
+    let st = v.style(ui.Style.plain().with_bg(panel).with_color(ink).with_border(1.0, edge).with_pad(ui.Insets.xy(7.0, 5.0)))
+    v.button_styled(key, label, st, move msg)
+}
+
+fn fld(mut v: ui.View<Msg>, key: str, label: str, value: str, dark: bool, send: |move str| -> Msg) {
+    let (_, _, panel, bord, txt, _, _) = palette(dark)
+    let st = v.style(ui.Style.plain().with_bg(panel).with_color(txt).with_border(1.0, bord))
+    v.field(key, label, value.clone(), ui.FieldSpec { style: st }, send)
+}
+
+fn draw_status(s: State, mut v: ui.View<Msg>) {
+    let dark = s.set.theme != "light"
+    let (_, tile, _, bord, txt, dim, acc) = palette(dark)
+    let plate_st = v.style(ui.Style.plain().with_bg(tile).with_border(1.0, bord).with_pad(ui.Insets.all(8.0)).with_focus_for(v.id_at("statusplate", 0u64)))
+    let txt_st = v.style(ui.Style.plain().with_color(txt))
+    let dim_st = v.style(ui.Style.plain().with_color(dim))
+    let acc_st = v.style(ui.Style.plain().with_color(acc))
+    let live = s.pipe.mode != 0u64 && s.pipe.ring.packets.len() > 0u64
+    let danger = str_has(s.status.clone(), "FAILED") || str_has(s.status.clone(), "failed")
+    let status_st = if danger {
+        acc_st
+    } else if live {
+        txt_st
+    } else {
+        dim_st
+    }
+    v.col("statusplate", ui.Box { gap: 2.0, style: plate_st }, |mut v| {
+        v.key(.Enter, ui.Mods {}, .ToggleDetail)
+        v.row("statusrow", ui.Box { gap: 6.0 }, |mut v| {
+            let ink = if live { acc } else { dim }
+            v.canvas("livedisc", ui.Size { w: 18.0, h: 18.0 }, |mut c, _t| {
+                let center = ui.canvas.Pt.new(9.0, 9.0)
+                let ring_st = ui.canvas.StrokeStyle { width: 1.5, ink: ink }
+                if live {
+                    let radii: [f32] = [4.5, 3.5, 2.5, 1.5]
+                    let i: u64 = 0u64
+                    while i < 4u64 {
+                        let disc_st = ui.canvas.StrokeStyle { width: 1.4, ink: ink }
+                        ui.canvas.Ctx.arc(mut c, center, radii[i], 0.0, 6.2831853, disc_st)
+                        i = i + 1u64
+                    }
+                }
+                ui.canvas.Ctx.ring(mut c, center, 7.0, 0.0, 6.2831853, 1.0, ring_st)
+            })
+            v.text("status", s.status.clone(), status_st)
+        })
+        let buffer = if s.pipe.mode == 0u64 { "Capture unavailable - retrying" } else if !live { "Clip warming up" } else { "Clip ready" }
+        let line = if s.pipe.mode == 1u64 { "Recording ${s.rec_clock} · ${buffer}" } else { buffer.clone() }
+        v.text("buffer", line, dim_st)
+        if s.pipe.mode != 0u64 && !s.pipe.mic_ready {
+            v.text("micwarning", "Microphone unavailable", acc_st)
+        }
+        if s.pipe.mode == 1u64 && s.reconfigure_at > 0 {
+            v.text("deferred", "Capture changes apply after recording", dim_st)
+        }
+        if s.notice != "" {
+            v.text("notice", s.notice.clone(), acc_st)
+        }
+        if s.detail_open {
+            v.text("detail", s.detail.clone(), dim_st)
+        }
+        v.on_click(.ToggleDetail)
+    })
+}
+
+fn hot_tag(s: State, which: u64) -> str {
+    let t = if which == 0u64 { s.set.hot_shot.clone() } else if which == 1u64 { s.set.hot_rec.clone() } else { s.set.hot_replay.clone() }
+    if t == "" { " (unset)".clone() } else { " [${t}]" }
+}
+
+fn draw_main(s: State, mut v: ui.View<Msg>) {
+    let dark = s.set.theme != "light"
+    let (_, _, _, _, txt, dim, acc) = palette(dark)
+    let title_st = v.style(ui.Style.plain().with_color(txt))
+    let dim_st = v.style(ui.Style.plain().with_color(dim))
+    let acc_st = v.style(ui.Style.plain().with_color(acc))
+    let eff = eff_secs(s)
+    v.text("title", "Bloop", title_st)
+    if !s.runtime_ok {
+        v.text("runtime", "FFmpeg runtime unavailable", acc_st)
+        pbtn(mut v, "retryruntime", "Repair media files", .RetryRuntime, dark)
+    }
+    pbtn(mut v, "shot", "Screenshot${hot_tag(s, 0u64)}", .Shot, dark)
+    let rec_label = if s.pipe.mode == 1u64 { "Stop (${s.rec_clock})" } else { "Record${hot_tag(s, 1u64)}" }
+    primary_btn(mut v, "rec", rec_label, .RecToggle)
+    pbtn(mut v, "replaysave", "Clip${hot_tag(s, 2u64)}", .ReplaySave, dark)
+    v.text("durlabel", "Clip length (seconds)", dim_st)
+    fld(mut v, "duration", "Clip seconds", s.f_duration.clone(), dark, |move txt| -> Msg { .FDuration(txt) })
+    if eff < s.set.replay_secs {
+        v.text("estimate", "Memory holds about ${eff} seconds", dim_st)
+    }
+    abtn(mut v, "advanced", "Advanced >", .Advanced, dark)
+    pbtn(mut v, "quit", "Quit", .Quit, dark)
+}
+
+fn draw_capture_row(s: State, mut v: ui.View<Msg>, which: u64, dark: bool) {
+    let (_, _, _, _, txt, dim, _) = palette(dark)
+    let dim_st = v.style(ui.Style.plain().with_color(dim))
+    let key = if which == 0u64 { "cap0" } else if which == 1u64 { "cap1" } else { "cap2" }
+    let capturing = is_capturing(s, which)
+    let val = slot_text(s, which)
+    let shown = if capturing { "Press keys now" } else if val == "" { "Not set" } else { val.clone() }
+    let set_label = if capturing { "Cancel" } else { "Set…" }
+    v.col("${key}col", ui.Box { gap: 3.0 }, |mut v| {
+        v.text("${key}label", "${slot_name(which)} shortcut", dim_st)
+        v.row("${key}row", ui.Box { gap: 8.0 }, |mut v| {
+            pbtn(mut v, "${key}val", shown.clone(), if capturing { .CaptureCancel } else { .CaptureBegin(which) }, dark)
+            pbtn(mut v, "${key}set", set_label.clone(), if capturing { .CaptureCancel } else { .CaptureBegin(which) }, dark)
+            if val != "" && !capturing {
+                pbtn(mut v, "${key}clear", "Clear", .CaptureClear(which), dark)
+            }
+        })
+    })
+}
+
+fn draw_setup(s: State, mut v: ui.View<Msg>) {
+    let dark = s.set.theme != "light"
+    let (_, _, _, _, txt, dim, acc) = palette(dark)
+    let txt_st = v.style(ui.Style.plain().with_color(txt))
+    let dim_st = v.style(ui.Style.plain().with_color(dim))
+    let step = s.setup_step
+    let dots = if step == 0u64 { "● ○ ○" } else if step == 1u64 { "○ ● ○" } else { "○ ○ ●" }
+    v.text("steptitle", "Bloop setup - step ${step + 1u64} of 3", txt_st)
+    v.text("dots", dots, dim_st)
+    if step == 0u64 {
+        v.text("s1body", "Bloop buffers your screen and selected audio while open. Clip saves recent activity.", dim_st)
+        v.text("s1theme", "Theme", dim_st)
+        v.row("themerow", ui.Box { gap: 8.0 }, |mut v| {
+            toggle_btn(mut v, "themedark", "Dark", dark, .SetTheme("dark"), dark)
+            toggle_btn(mut v, "themelight", "Light", !dark, .SetTheme("light"), dark)
+        })
+    } else if step == 1u64 {
+        v.text("s2body", "Click Set, then press the keys together.", dim_st)
+        draw_capture_row(s, mut v, 0u64, dark)
+        draw_capture_row(s, mut v, 1u64, dark)
+        draw_capture_row(s, mut v, 2u64, dark)
+        v.text("s2folder", "Save folder", txt_st)
+        v.row("folderrow", ui.Box { gap: 8.0 }, |mut v| {
+            pbtn(mut v, "folderbtn", if s.pick_pending { "Choosing…" } else { "Change…" }, .PickFolder, dark)
+            v.text("folderval", save_dir_text(s), txt_st)
+        })
+    } else {
+        draw_game(s, mut v, dark)
+        toggle_btn(mut v, "autostart", "Start with Windows - ${if s.set.autostart { "On" } else { "Off" }}", s.set.autostart, .ToggleAutostart, dark)
+    }
+    v.row("setupnav", ui.Box { gap: 8.0 }, |mut v| {
+        if step > 0u64 {
+            pbtn(mut v, "setupprev", "< Back", .SetupPrev, dark)
+        }
+        if step < 2u64 {
+            primary_btn(mut v, "setupnext", "Continue >", .SetupNext)
+        } else {
+            primary_btn(mut v, "setupfinish", "Finish", .SetupFinish)
+        }
+    })
+    let _acc_unused = acc
+}
+
+fn preset_name(p: u64) -> str {
+    if p == 0u64 { "Speed" } else if p == 2u64 { "Quality" } else if p == 3u64 { "Auto" } else { "Balanced" }
+}
+
+fn adv_row(mut v: ui.View<Msg>, key: str, label: str, dark: bool, body: |mut ui.View<Msg>| -> ()) {
+    let (_, _, _, _, _, dim, _) = palette(dark)
+    let dim_st = v.style(ui.Style.plain().with_color(dim))
+    v.col(key, ui.Box { gap: 3.0 }, |mut v| {
+        v.text("${key}label", label, dim_st)
+        body(mut v)
+    })
+}
+
+fn draw_game(s: State, mut v: ui.View<Msg>, dark: bool) {
+    let (_, _, _, _, _, dim, _) = palette(dark)
+    let dim_st = v.style(ui.Style.plain().with_color(dim))
+    toggle_btn(mut v, "game", if s.set.game_mode { "Game mode · On" } else { "Game mode · Off" }, s.set.game_mode, .ToggleGame, dark)
+    v.text("gamehint", "Off · Mic + all PC audio     On · Mic + Discord + game", dim_st)
+}
+
+fn draw_advanced(s: State, mut v: ui.View<Msg>) {
+    let dark = s.set.theme != "light"
+    let (_, _, _, _, txt, dim, acc) = palette(dark)
+    let dim_st = v.style(ui.Style.plain().with_color(dim))
+    let txt_st = v.style(ui.Style.plain().with_color(txt))
+    let pw = draw_w(s)
+    let ph = draw_h(s)
+    v.row("tabs", ui.Box { gap: 8.0 }, |mut v| {
+        toggle_btn(mut v, "tab0", "Video", s.tab == 0u64, .TabSet(0u64), dark)
+        toggle_btn(mut v, "tab1", "Shortcuts", s.tab == 1u64, .TabSet(1u64), dark)
+        toggle_btn(mut v, "tab2", "General", s.tab == 2u64, .TabSet(2u64), dark)
+    })
+    if s.tab == 0u64 {
+        adv_row(mut v, "rowresolution", "Resolution", dark, |mut v| {
+            v.row("resolutionrow", ui.Box { gap: 5.0 }, |mut v| {
+                toggle_btn(mut v, "res0", "Native", s.set.resolution == 0u64, .SetResolution(0u64), dark)
+                toggle_btn(mut v, "res1440", "1440p", s.set.resolution == 1440u64, .SetResolution(1440u64), dark)
+                toggle_btn(mut v, "res1080", "1080p", s.set.resolution == 1080u64, .SetResolution(1080u64), dark)
+                toggle_btn(mut v, "res720", "720p", s.set.resolution == 720u64, .SetResolution(720u64), dark)
+            })
+        })
+        adv_row(mut v, "rowbitrate", "Bitrate · 0 = Auto · ${bloop.settings.fmt_mb(bloop.pipeline.auto_bitrate_for(pw, ph, s.set.fps, s.pipe.backend).to_f64() / 1000000.0)} Mbps", dark, |mut v| {
+            fld(mut v, "bitrate", "Bitrate Mbps (0 = Auto)", s.f_bitrate.clone(), dark, |move txt| -> Msg { .FBitrate(txt) })
+        })
+        adv_row(mut v, "rowfps", "FPS", dark, |mut v| {
+            v.row("fpsrow", ui.Box { gap: 8.0 }, |mut v| {
+                toggle_btn(mut v, "fps30", "30", s.set.fps != 60u64, .SetFps(30u64), dark)
+                toggle_btn(mut v, "fps60", "60", s.set.fps == 60u64, .SetFps(60u64), dark)
+            })
+        })
+        adv_row(mut v, "rowpreset", if s.set.preset == 3u64 { "Encoder preset · Auto -> ${preset_name(bloop.pipeline.adapter_preset(s.pipe.adapter_id, s.set.preset, pw, ph, s.set.fps, s.pipe.backend))}" } else { "Encoder preset" }, dark, |mut v| {
+            pbtn(mut v, "presetbtn", "${preset_name(s.set.preset)}", .CyclePreset, dark)
+        })
+        adv_row(mut v, "rowshotfmt", "Screenshot format", dark, |mut v| {
+            v.row("shotfmtrow", ui.Box { gap: 8.0 }, |mut v| {
+                toggle_btn(mut v, "fmtpng", "PNG", s.set.shot_fmt != "JPG", .SetShotFmt("PNG"), dark)
+                toggle_btn(mut v, "fmtjpg", "JPG", s.set.shot_fmt == "JPG", .SetShotFmt("JPG"), dark)
+            })
+        })
+    } else if s.tab == 1u64 {
+        draw_capture_row(s, mut v, 0u64, dark)
+        draw_capture_row(s, mut v, 1u64, dark)
+        draw_capture_row(s, mut v, 2u64, dark)
+    } else {
+        adv_row(mut v, "rowtheme", "Theme", dark, |mut v| {
+            v.row("themerow2", ui.Box { gap: 8.0 }, |mut v| {
+                toggle_btn(mut v, "themedark2", "Dark", dark, .SetTheme("dark"), dark)
+                toggle_btn(mut v, "themelight2", "Light", !dark, .SetTheme("light"), dark)
+            })
+        })
+        adv_row(mut v, "rowautostart", "Start with Windows", dark, |mut v| {
+            toggle_btn(mut v, "autostart2", "${if s.set.autostart { "On" } else { "Off" }}", s.set.autostart, .ToggleAutostart, dark)
+        })
+        adv_row(mut v, "rowsavedir", "Save folder", dark, |mut v| {
+            v.row("folderrow2", ui.Box { gap: 8.0 }, |mut v| {
+                pbtn(mut v, "folderbtn2", if s.pick_pending { "Choosing…" } else { "Change…" }, .PickFolder, dark)
+                v.text("folderval2", save_dir_text(s), txt_st)
+            })
+        })
+        draw_game(s, mut v, dark)
+        adv_row(mut v, "rowyou", "Microphone · Always on", dark, |mut v| {
+            v.row("yourow", ui.Box { gap: 8.0 }, |mut v| {
+                pbtn(mut v, "redosetup", "Redo setup", .RedoSetup, dark)
+            })
+        })
+    }
+    abtn(mut v, "back", "< Back", .Back, dark)
+    let _acc2 = acc
+    let _txt2 = txt
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let dark = s.set.theme != "light"
+    let (bg, _, _, _, _, _, _) = palette(dark)
+    let root_st = v.style(ui.Style.plain().with_bg(bg).with_pad(ui.Insets.all(10.0)))
+    v.col("root", ui.Box { gap: 5.0, h: ui.Sizing.Fill, style: root_st }, |mut v| {
+        v.key(.Escape, ui.Mods {}, if s.capture_slot >= 0i64 { .CaptureCancel } else if s.face == 2u64 { .Back } else if s.face == 0u64 && s.setup_step > 0u64 { .SetupPrev } else { .CloseTray })
+        if s.face == 0u64 {
+            draw_setup(s, mut v)
+        } else if s.face == 2u64 {
+            draw_advanced(s, mut v)
+        } else {
+            draw_main(s, mut v)
+        }
+        draw_status(s, mut v)
+    })
+}
+
+fn say(s: str) needs { std.sys.Stdio } {
+    let _r = try std.sys.Stdio.write_out(s.clone())
+}
+
+fn proof_run_loop(mut p: bloop.pipeline.Pipeline, secs: f64) -> bool needs { std.sys.Stdio, bloop.capture.BloopCap, bloop.encode.BloopEncode, bloop.audio.AudioNative } {
+    let start = bloop.capture.BloopCap.bloop_cap_qpc_now()
+    let freq = p.qpc_freq
+    if freq <= 0 { return false }
+    let ok = true
+    loop (guard: u64 = 0) {
+        let now = bloop.capture.BloopCap.bloop_cap_qpc_now()
+        let el = (now - start).to_f64() / freq.to_f64()
+        if el >= secs || guard > 100000u64 {
+            break ()
+        }
+        let rc = bloop.pipeline.step_session(mut p, 10)
+        if rc < 0 {
+            say("STEP_ERROR rc=${rc}: ${bloop.encode.ff_last_error()}\n")
+            ok = false
+            break ()
+        }
+        continue(guard + 1u64)
+    }
+    ok
+}
+
+pub fn run_proof(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs, bloop.encode.BloopEncode, bloop.capture.BloopCap, bloop.audio.AudioNative, bloop.settings.BloopUtil, BloopTray } {
+    let mode = args[0].clone()
+    let exe_dir = exe_dir(0)
+    if exe_dir == "" { return 2u8 }
+    let out_dir = std.path.join(exe_dir.clone(), "parity-out")
+    if args.len() > 1u64 { out_dir = args[1].clone() }
+    let mk = try std.sys.Fs.make_dir_all(out_dir.clone())
+    if mk.is_err() {
+        say("PROOF_ERROR cannot create out dir ${out_dir}\n")
+        return 2u8
+    }
+    if mode == "--probe" {
+        let (ok, msg) = bloop.provision.ensure_runtime(exe_dir.clone())
+        say("PROBE runtime_ok=${ok} msg=${msg}\n")
+        if ok {
+            say("PROBE av1_amf_exists=${bloop.encode.ff_encoder_exists(.Av1Amf)} hybrid=${bloop.encode.ff_hybrid_supported()}\n")
+            say("PROBE ram_cap_mib=${auto_cap_mib()}\n")
+            let (vok, vmsg) = bloop.provision.verify_files(exe_dir.clone())
+            say("PROBE verify_ok=${vok} ${vmsg}\n")
+            if vok { return 0u8 }
+        }
+        return 5u8
+    }
+    if mode == "--proof-shot" || mode == "--proof-jpg" {
+        let set = bloop.settings.Settings {}
+        set.save_dir = out_dir.clone()
+        if mode == "--proof-jpg" {
+            set.shot_fmt = "JPG"
+            let (ok0, msg0) = bloop.provision.ensure_runtime(exe_dir.clone())
+            say("JPG runtime_ok=${ok0} ${msg0}\n")
+        }
+        let pipe = bloop.pipeline.pipe_new()
+        let (ok, msg) = bloop.pipeline.screenshot(mut pipe, exe_dir.clone(), set)
+        say("SHOT ok=${ok} msg=${msg} frames=${pipe.frames_captured} ${pipe.w}x${pipe.h}\n")
+        if ok { return 0u8 }
+        return 3u8
+    }
+    if mode == "--proof-record" || mode == "--proof-record-game" {
+        let secs: f64 = 6.0
+        if args.len() > 2u64 {
+            match bloop.settings.parse_f64_opt(args[2].clone()) {
+                .Some(v) => { secs = v }
+                .None => {}
+            }
+        }
+        if secs < 1.0 { secs = 1.0 }
+        let (rok, rmsg) = bloop.provision.ensure_runtime(exe_dir.clone())
+        say("RECORD runtime_ok=${rok} ${rmsg}\n")
+        if !rok { return 5u8 }
+        let set = bloop.settings.Settings {}
+        set.save_dir = out_dir.clone()
+        set.ring_mib = auto_cap_mib()
+        if mode == "--proof-record-game" {
+            set.game_mode = true
+        }
+        let pipe = bloop.pipeline.pipe_new()
+        let (ok, msg) = bloop.pipeline.start_session(mut pipe, exe_dir.clone(), set, true)
+        say("RECORD start_ok=${ok} ${msg}\n")
+        if !ok { return 6u8 }
+        let lok = proof_run_loop(mut pipe, secs)
+        let (sok, smsg) = bloop.pipeline.stop_recording(mut pipe)
+        say("RECORD loop_ok=${lok} stop_ok=${sok} msg=${smsg} frames_captured=${pipe.frames_captured} sent=${pipe.sent} packets=${pipe.packets_out}\n")
+        bloop.pipeline.shutdown(mut pipe)
+        if lok && sok { return 0u8 }
+        return 7u8
+    }
+    if mode == "--proof-replay" || mode == "--proof-replay300" {
+        let buffer_secs: f64 = 12.0
+        let dur: u64 = 10u64
+        if mode == "--proof-replay300" {
+            buffer_secs = 3.0
+            dur = 300u64
+        }
+        if args.len() > 2u64 {
+            match bloop.settings.parse_f64_opt(args[2].clone()) {
+                .Some(v) => { buffer_secs = v }
+                .None => {}
+            }
+        }
+        if args.len() > 3u64 {
+            match bloop.settings.parse_u64_opt(args[3].clone()) {
+                .Some(v2) => { dur = v2 }
+                .None => {}
+            }
+        }
+        if dur == 0u64 { dur = 30u64 }
+        let set = bloop.settings.Settings {}
+        set.save_dir = out_dir.clone()
+        set.ring_mib = auto_cap_mib()
+        set.replay_secs = dur
+        let accepted = set.replay_secs == dur
+        say("REPLAY accepted_secs=${set.replay_secs} accepted=${accepted}\n")
+        let (rok, rmsg) = bloop.provision.ensure_runtime(exe_dir.clone())
+        say("REPLAY runtime_ok=${rok} ${rmsg}\n")
+        if !rok { return 5u8 }
+        let pipe = bloop.pipeline.pipe_new()
+        let (ok, msg) = bloop.pipeline.start_session(mut pipe, exe_dir.clone(), set, false)
+        say("REPLAY start_ok=${ok} ${msg}\n")
+        if !ok { return 6u8 }
+        let lok = proof_run_loop(mut pipe, buffer_secs)
+        let (sok, smsg) = bloop.pipeline.save_replay(mut pipe, exe_dir.clone(), set)
+        let ring_bytes = pipe.ring.bytes
+        let ring_pkts = pipe.ring.packets.len()
+        say("REPLAY loop_ok=${lok} save_ok=${sok} msg=${smsg} ring_bytes=${ring_bytes} ring_packets=${ring_pkts} frames=${pipe.frames_captured}\n")
+        bloop.pipeline.shutdown(mut pipe)
+        if lok && sok && accepted { return 0u8 }
+        return 7u8
+    }
+    say("usage: --probe | --proof-shot OUT | --proof-jpg OUT | --proof-record OUT SECS | --proof-replay OUT BUFFERSECS DUR | --proof-replay300 OUT\n")
+    2u8
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, BloopTray, BloopScreen, bloop.encode.BloopEncode, bloop.capture.BloopCap, bloop.audio.AudioNative, bloop.settings.BloopUtil, std.sys.Host } {
+        let cli_args = std.os.args()
+        if cli_args.len() > 0u64 {
+            let a0 = cli_args[0].clone()
+            if a0.starts_with("--") && a0 != "--tray" {
+                return run_proof(cli_args)
+            }
+        }
+        let startup = cli_args.len() == 1u64 && cli_args[0] == "--tray"
+        if bloop.settings.BloopUtil.bloop_single_instance(if startup { 1 } else { 0 }) == 0 {
+            return 0u8
+        }
+        let dir = exe_dir(if startup { 0 } else { 1 })
+        if dir == "" { return 2u8 }
+        let (set0, load_notice) = bloop.settings.load_settings(dir.clone())
+        let state = State {}
+        state.exe_dir = dir.clone()
+        if set0.save_dir == "" { state.default_folder = bloop.settings.default_folder() }
+        state.set = set0
+        state.pipe = bloop.pipeline.pipe_new()
+        let (pw0, ph0) = probe_screen()
+        state.probe_w = pw0
+        state.probe_h = ph0
+        let ram_t = bloop.settings.BloopUtil.bloop_ram_total_mib()
+        let ram_a = bloop.settings.BloopUtil.bloop_ram_avail_mib()
+        state.ram_total_mib = if ram_t > 0i64 { ram_t.to_u64() } else { 0u64 }
+        state.ram_avail_mib = if ram_a > 0i64 { ram_a.to_u64() } else { 0u64 }
+        state.set.ring_mib = bloop.pipeline.auto_ring_cap_mib(state.ram_total_mib, state.ram_avail_mib)
+        sync_fields(mut state)
+        if state.set.setup_done {
+            state.face = 1u64
+            state.status = "Ready"
+        } else {
+            state.face = 0u64
+            state.status = "Welcome"
+        }
+        if load_notice != "" {
+            state.notice = load_notice.clone()
+            state.detail = load_notice.clone()
+        }
+        if bloop.provision.runtime_present(dir.clone()) {
+            let rdir = bloop.provision.runtime_dir(dir.clone())
+            let irc = bloop.encode.ff_init_runtime(rdir.clone())
+            if irc >= 0 {
+                state.runtime_ok = true
+                state.runtime_msg = "FFmpeg runtime ready (provisioned)"
+            } else {
+                state.runtime_msg = "FFmpeg runtime present but init failed rc=${irc}"
+            }
+        } else {
+            state.runtime_msg = "FFmpeg runtime pending"
+        }
+        maintain_capture(mut state)
+        let _theme = BloopTray.bloop_menu_theme(if state.set.theme == "light" { 0 } else { 1 })
+        let trc = BloopTray.bloop_helper_start()
+        state.tray_ready = trc == 0
+        state.visible = !startup || !state.tray_ready
+        if trc != 0 {
+            state.notice = "Tray unavailable. Use Quit to exit."
+        }
+        register_all_hotkeys(mut state)
+        // Opening a portable copy must never replace another copy's startup entry.
+        state.set.autostart = bloop.settings.BloopUtil.bloop_autostart_get() == 1
+        let r = ui.app.Runner.open<ui.app.Main, Msg>()
+        defer r.close()
+        while r.next(
+            mut state,
+            { st, mut sh => {
+                sh.window_with(ui.app.MAIN, "Bloop", ui.app.WindowSpec {
+                    kind: .Standard {
+                        initial_size: ui.app.Size.new(402.0, 610.0),
+                        visible: st.visible,
+                        close: .Ask
+                    }
+                })
+                sh.on_close(.CloseTray)
+                let iv = if st.pending != 0u64 { 16i64 } else if st.pipe.mode != 0u64 { if st.pipe.fps == 60u64 { 16i64 } else { 33i64 } } else if st.capture_slot >= 0i64 { 50i64 } else { 250i64 }
+                sh.every("poll", std.time.millis(iv), .Tick)
+            } },
+            { _w, s, mut v => draw(s, mut v) },
+            { mut s, move msg, mut cmds => {
+                match move msg {
+                    .Tick => {
+                        let pending = s.pending
+                        s.pending = 0u64
+                        if pending == 1u64 { do_screenshot(mut s) }
+                        if pending == 2u64 { do_rec_toggle(mut s) }
+                        if pending == 4u64 { do_replay_save(mut s) }
+                        if s.capture_slot >= 0i64 {
+                            let cbuf: Vec<u8> = Vec.filled<u8>(64u64, 0u8)
+                            let crc = BloopTray.bloop_capture_poll(mut cbuf.slice_mut(0u64, cbuf.len()))
+                            if crc > 0 {
+                                let text = bloop.settings.str_of(cbuf, crc)
+                                let which = if s.capture_slot == 0i64 { 0u64 } else if s.capture_slot == 1i64 { 1u64 } else { 2u64 }
+                                s.capture_slot = -1i64
+                                apply_captured(mut s, which, text.clone())
+                            } else if crc < 0 {
+                                s.capture_slot = -1i64
+                                s.status = if crc == -2 { "Unsupported key - try again" } else { "Shortcut capture cancelled" }
+                            }
+                        }
+                        if s.pick_pending {
+                            let pbuf: Vec<u8> = Vec.filled<u8>(1024u64, 0u8)
+                            let prc = BloopTray.bloop_pick_folder_poll(mut pbuf.slice_mut(0u64, pbuf.len()))
+                            if prc > 0 {
+                                let picked = bloop.settings.str_of(pbuf, prc)
+                                s.pick_pending = false
+                                s.status = "Save folder unchanged"
+                                if bloop.settings.folder_ready(picked.clone()) {
+                                    let previous = s.set.save_dir.clone()
+                                    s.set.save_dir = picked.clone()
+                                    if save_now(s) {
+                                        s.status = "Save folder updated"
+                                        s.notice = ""
+                                    } else {
+                                        s.set.save_dir = previous.clone()
+                                        s.notice = "Could not save folder change. Check settings file permissions."
+                                    }
+                                } else {
+                                    s.notice = "Choose an available, writable save folder."
+                                }
+                            } else if prc < 0 {
+                                s.pick_pending = false
+                                s.status = "Save folder unchanged"
+                            }
+                        }
+                        let act = BloopTray.bloop_tray_action()
+                        if act == 5 {
+                            bloop.pipeline.shutdown(mut s.pipe)
+                            let _sv = save_now(s)
+                            cmds.quit()
+                        } else if act == 1 || act == 6 {
+                            if act == 6 {
+                                s.tray_ready = false
+                                s.notice = "Tray unavailable. Use Quit to exit."
+                            }
+                            s.visible = true
+                            let _sh = bloop.settings.BloopUtil.bloop_ui_show()
+                            s.status = "Tray: window shown"
+                        } else if act == 2 {
+                            do_screenshot(mut s)
+                        } else if act == 3 {
+                            do_rec_toggle(mut s)
+                        } else if act == 4 {
+                            do_replay_save(mut s)
+                        } else {
+                            let c0 = BloopTray.bloop_hotkey_count(0).to_i64()
+                            if c0 != s.seen0 {
+                                s.seen0 = c0
+                                do_screenshot(mut s)
+                            }
+                            let c1 = BloopTray.bloop_hotkey_count(1).to_i64()
+                            if c1 != s.seen1 {
+                                s.seen1 = c1
+                                do_rec_toggle(mut s)
+                            }
+                            handle_clip_hotkey(mut s, BloopTray.bloop_hotkey_count(2).to_i64())
+                        }
+                        if act != 5 { maintain_capture(mut s) }
+                    }
+                    .CloseTray => {
+                        if s.capture_slot >= 0i64 {
+                            let _cc0 = BloopTray.bloop_capture_cancel()
+                            s.capture_slot = -1i64
+                        }
+                        let sv = save_now(s)
+                        if !sv {
+                            s.notice = "settings save FAILED - see detail"
+                            s.detail = "Check bloop-settings.json and folder permissions in %LOCALAPPDATA%/Bloop/Blood-v1."
+                        }
+                        if s.tray_ready {
+                            s.visible = false
+                            s.status = "Hidden in tray - icon menu: Open / Screenshot / Record / Clip / Quit"
+                        } else {
+                            s.notice = "Tray unavailable. Use Quit to exit."
+                        }
+                    }
+                    .ToggleDetail => {
+                        s.detail_open = !s.detail_open
+                    }
+                    .Shot => { if s.pending == 0u64 { s.pending = 1u64
+                        s.status = "Saving screenshot..." } }
+                    .RecToggle => { if s.pending == 0u64 { s.pending = 2u64
+                        s.status = "Updating recording..." } }
+                    .ReplaySave => { if s.pending == 0u64 { s.pending = 4u64
+                        s.status = "Saving clip..." } }
+                    .Advanced => { s.face = 2u64 }
+                    .Back => { s.face = 1u64 }
+                    .Quit => {
+                        bloop.pipeline.shutdown(mut s.pipe)
+                        let _sv2 = save_now(s)
+                        cmds.quit()
+                    }
+                    .SetupNext => {
+                        if s.capture_slot >= 0i64 {
+                            let _cc1 = BloopTray.bloop_capture_cancel()
+                            s.capture_slot = -1i64
+                        }
+                        if s.setup_step < 2u64 { s.setup_step = s.setup_step + 1u64 }
+                    }
+                    .SetupPrev => {
+                        if s.capture_slot >= 0i64 {
+                            let _cc2 = BloopTray.bloop_capture_cancel()
+                            s.capture_slot = -1i64
+                        }
+                        if s.setup_step > 0u64 { s.setup_step = s.setup_step - 1u64 }
+                    }
+                    .SetupFinish => {
+                        if s.capture_slot >= 0i64 {
+                            let _cc3 = BloopTray.bloop_capture_cancel()
+                            s.capture_slot = -1i64
+                        }
+                        s.set.setup_done = true
+                        let _sv3 = save_now(s)
+                        s.face = 1u64
+                        s.status = "Ready"
+                    }
+                    .TabSet(n) => { s.tab = n }
+                    .ToggleGame => {
+                        s.set.game_mode = !s.set.game_mode
+                        capture_changed(mut s)
+                        let _sv5 = save_now(s)
+                    }
+                    .SetResolution(n) => {
+                        s.set.resolution = n
+                        capture_changed(mut s)
+                        let _svres = save_now(s)
+                    }
+                    .ToggleAutostart => {
+                        let want = !s.set.autostart
+                        let rc = bloop.settings.BloopUtil.bloop_autostart_set(if want { 1 } else { 0 })
+                        if rc < 0 {
+                            s.notice = "Autostart ${if want { "write" } else { "remove" }} failed rc=${rc}"
+                        } else {
+                            s.set.autostart = want
+                            s.notice = ""
+                            let _sv6 = save_now(s)
+                        }
+                    }
+                    .SetTheme(t) => {
+                        s.set.theme = t.clone()
+                        let _menu = BloopTray.bloop_menu_theme(if t == "light" { 0 } else { 1 })
+                        let _sv7 = save_now(s)
+                    }
+                    .SetFps(n) => {
+                        s.set.fps = n
+                        capture_changed(mut s)
+                        let _sv9 = save_now(s)
+                    }
+                    .CyclePreset => {
+                        s.set.preset = (s.set.preset + 1u64) % 4u64
+                        capture_changed(mut s)
+                        let _sv10 = save_now(s)
+                    }
+                    .SetShotFmt(fm) => {
+                        s.set.shot_fmt = fm.clone()
+                        let _sv11 = save_now(s)
+                    }
+                    .FDuration(txt) => {
+                        s.f_duration = txt.clone()
+                        let t = txt.trim()
+                        let good = false
+                        match bloop.settings.parse_u64_opt(t.clone()) {
+                            .Some(v) => {
+                                if v > 0u64 {
+                                    s.set.replay_secs = v
+                                    s.pipe.replay_secs = v
+                                    good = true
+                                }
+                            }
+                            .None => {}
+                        }
+                        if good {
+                            s.notice = ""
+                            let _sv12 = save_now(s)
+                        } else {
+                            s.notice = "Clip seconds: any positive whole number (30, 120, 300...)"
+                        }
+                    }
+                    .FBitrate(txt) => {
+                        s.f_bitrate = txt.clone()
+                        let t = txt.trim()
+                        let good = false
+                        match bloop.settings.parse_f64_opt(t.clone()) {
+                            .Some(v) => {
+                                if v >= 0.0 && v <= 2147.0 {
+                                    s.set.bitrate_bps = if v == 0.0 { 0u64 } else { (v * 1000000.0).round().to_u64() }
+                                    capture_changed(mut s)
+                                    good = true
+                                }
+                            }
+                            .None => {}
+                        }
+                        if good {
+                            s.notice = ""
+                            let _sv13 = save_now(s)
+                        } else {
+                            s.notice = "Bitrate: 0 for Auto, or up to 2147 Mbps"
+                        }
+                    }
+                    .PickFolder => {
+                        if s.pick_pending {
+                            s.status = "Choosing a folder..."
+                        } else {
+                            let rc = BloopTray.bloop_pick_folder_async()
+                            if rc == 0 {
+                                s.pick_pending = true
+                                s.status = "Choosing a folder..."
+                            } else {
+                                s.status = "Folder picker could not open - try again"
+                            }
+                        }
+                    }
+                    .CaptureBegin(which) => {
+                        let rc = BloopTray.bloop_capture_begin()
+                        if rc != 0 {
+                            s.notice = "Could not start shortcut capture rc=${rc}"
+                        } else {
+                            s.capture_slot = which.to_i64()
+                            s.status = "Press keys now… (Esc cancels)"
+                            s.notice = ""
+                        }
+                    }
+                    .CaptureClear(which) => {
+                        let _cancel = BloopTray.bloop_capture_cancel()
+                        s.capture_slot = -1i64
+                        let slot: i32 = which.to_i32()
+                        let rc = BloopTray.bloop_hotkey_set(slot, 0, 0)
+                        if rc != 0 {
+                            s.notice = "Could not clear shortcut gle=${rc}"
+                        } else {
+                            if which == 0u64 {
+                                s.set.hot_shot = ""
+                            } else if which == 1u64 {
+                                s.set.hot_rec = ""
+                            } else {
+                                s.set.hot_replay = ""
+                            }
+                            let saved = save_now(s)
+                            s.status = "${slot_name(which)} shortcut: Not set"
+                            s.notice = if saved { "" } else { "Could not save shortcut change" }
+                        }
+                    }
+                    .CaptureCancel => {
+                        let _cc4 = BloopTray.bloop_capture_cancel()
+                        s.capture_slot = -1i64
+                        s.status = "Shortcut capture cancelled"
+                    }
+                    .RetryRuntime => {
+                        s.runtime_ok = false
+                        let repaired = exe_dir(1)
+                        if repaired != "" {
+                            let _ok2 = ensure_runtime_now(mut s)
+                        }
+                    }
+                    .RedoSetup => {
+                        s.face = 0u64
+                        s.setup_step = 0u64
+                    }
+                }
+            } },
+        ) {}
+        bloop.pipeline.shutdown(mut state.pipe)
+        let _stop = BloopTray.bloop_helper_stop()
+        let _svf = save_now(state)
+        0u8
+    }
+}

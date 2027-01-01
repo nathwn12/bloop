@@ -1,0 +1,13 @@
+*.exe
+*.obj
+*.pdb
+*.log
+*.bak
+*.settings.json
+*.mp4
+*.png
+__pycache__/
+.blood/
+build/
+dist/
+harness-out/

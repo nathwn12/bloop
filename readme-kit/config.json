@@ -12,12 +12,6 @@
   },
   "badges": [
     {
-      "label": "version",
-      "message": "v{version}",
-      "color": "F9726E",
-      "alt": "Version"
-    },
-    {
       "label": "Windows",
       "message": "10 22H2+ x64",
       "color": "170F12",

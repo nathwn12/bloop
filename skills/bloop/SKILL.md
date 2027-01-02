@@ -5,7 +5,7 @@ description: Build, test, package or audit Bloop (nathwn12/bloop), the Windows x
 
 # Bloop
 
-Bloop is a Windows x64 screen recorder and continuous replay app written in **Blood 0.0.30** with native C Win32/DXGI/WASAPI/FFmpeg code. Work in the Bloop repository root. Current source version is in `package.blood` (0.1.2 is prepared locally as an unpublished candidate; v0.1.1 is the latest published release).
+Bloop is a Windows x64 screen recorder and continuous replay app written in **Blood 0.0.30** with native C Win32/DXGI/WASAPI/FFmpeg code. Work in the Bloop repository root. Current source version is in `package.blood`.
 
 ## Read first
 

@@ -1,6 +1,6 @@
 # AGENTS.md — Bloop
 
-Bloop is a Windows x64 screen recorder (Windows 10 22H2+ / 11) with continuous replay, manual recording, and screenshots, written in Blood 0.0.30 plus native C and FFmpeg. Version 0.1.2 is prepared as a local, **unpublished** release candidate. The latest published release remains `v0.1.1` at `https://github.com/nathwn12/bloop/releases/tag/v0.1.1` (2027-01-02); `v0.1.0` is the prior published release at `https://github.com/nathwn12/bloop/releases/tag/v0.1.0` (2027-01-01).
+Bloop is a Windows x64 screen recorder (Windows 10 22H2+ / 11) with continuous replay, manual recording, and screenshots, written in Blood 0.0.30 plus native C and FFmpeg. [Download Bloop 0.1.2](https://github.com/nathwn12/bloop/releases/tag/v0.1.2). Published January 2, 2027. All uploaded SHA-256 digests match the tested builds.
 
 ## Layout
 

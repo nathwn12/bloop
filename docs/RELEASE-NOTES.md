@@ -1,6 +1,6 @@
-# Bloop 0.1.2 (local candidate — unpublished)
+# Bloop 0.1.2
 
-Windows x64 release candidate prepared 2027-01-02. **This version is not published yet.** The latest published release remains [v0.1.1](https://github.com/nathwn12/bloop/releases/tag/v0.1.1); published v0.1.1 and v0.1.0 notes are preserved below.
+[Download Bloop 0.1.2](https://github.com/nathwn12/bloop/releases/tag/v0.1.2). Published January 2, 2027. All uploaded SHA-256 digests match the tested builds.
 
 ## Highlights in 0.1.2
 
@@ -11,32 +11,32 @@ Windows x64 release candidate prepared 2027-01-02. **This version is not publish
   - Repeated screenshots no longer reuse a stale frame buffer: frame content now requires a fresh captured frame (`have_frame`), so the next screenshot captures again.
   - A corrupt `bloop-settings.json` no longer makes every future save fail; saving replaces a corrupt Bloop settings file atomically while still refusing a foreign file. Legacy `settings.json` migration now detects every persisted field, and invalid persisted values are normalized (fps, replay seconds, preset, bitrate, theme, screenshot format, resolution, container).
   - Autostart detection now matches only the current executable's `--tray` (or legacy quoted) command; another Bloop copy's `Run\Bloop` value is no longer reported as this copy's autostart.
-  - Runtime readiness now checks the pinned SHA-256 manifest before reporting ready, in addition to offline extraction/repair.
+  - The build checks the pinned SHA-256 manifest before reporting ready, in addition to offline extraction/repair.
   - Mux allocation cleans up its output context on early failures so a retry starts cleanly.
 - **Tests**: `blood test` now covers 27 tests, including new regressions for ellipsis text, stale-frame rejection, settings normalization/legacy detection and hotkey parsing.
-- **Screenshots**: `docs/setup.png` and `docs/screenshot.png` regenerated from the 0.1.2 candidate via `tools/shot.ps1` (headless offscreen fixture); both show the `v0.1.2` version pill.
+- **Screenshots**: `docs/setup.png` and `docs/screenshot.png` regenerated from the 0.1.2 via `tools/shot.ps1` (headless offscreen fixture); both show the `v0.1.2` version pill.
 - Application capture, encoder, container and audio policy is unchanged from 0.1.1: MP4 only, hybrid-fragmented with fragmented fallback, no CPU video fallback, uniform 128 kb/s Opus-first audio policy, and verified encoding evidence remains AMD AMF only.
 
-## Candidate artifacts (measured 2027-01-02, not published)
+## Release artifacts (measured 2027-01-02)
 
-Staged locally outside the repository; upload only after owner approval. Both files are unsigned (`NotSigned`).
+ Both files are unsigned (`NotSigned`).
 
 | File | Bytes | SHA-256 |
 | --- | ---: | --- |
 | `bloop.exe` (portable) | 128146432 | `b65edc55a8485796e1b78aef5028e9be8951375d721ec2e258487a2f41d242e7` |
 | `bloop-setup.exe` (installer) | 49561729 | `a1c571671f0b903c35280a53955b72746e25efc17670e12f4630216adf5ed453` |
 
-## Verification status (v0.1.2 candidate)
+## Verification status (v0.1.2)
 
 - `blood check` clean; `blood lint` advice-only (exit 0); `blood test` 27/27 passed; `python -B packaging/check_repo.py` OK (Bloop v0.1.2); `node readme-kit/readme-kit.mjs lint .` PASS (Bloop v0.1.2).
 - Portable build validated GUI subsystem, icon, fixed VERSIONINFO `0.1.2.0`, clean runtime extraction, corrupt/missing DLL repair, byte-identical extraction of all six notices, and `--probe` output `verify_ok=true all 6 files sha256 verified` in an isolated profile.
 - Installer compiled with Inno Setup 7.1.1 from the validated portable payload; ISCC read all six notice sources; installer VersionInfo is `0.1.2.0`.
 - Not run: hardware validation of NVIDIA NVENC, Intel QSV or APU paths (remains open; AMD AMF only), live install/uninstall cycles against the running host, and publication.
 
-## Licenses (0.1.2 candidate)
+## Licenses (0.1.2)
 
-- The 0.1.2 candidate embeds the same six notices as 0.1.1 in both editions: [LICENSE](../LICENSE), [BLOOD-LICENSE.txt](../BLOOD-LICENSE.txt), [Cinzel-OFL.txt](../assets/fonts/Cinzel-OFL.txt), [FFmpeg-LGPLv3.txt](../runtime/LICENSE.txt), [GPLv3.txt](../GPLv3.txt) and [FFmpeg-NOTICE.md](../FFmpeg-NOTICE.md). Portable extracts them to `%LOCALAPPDATA%\Bloop\Blood-v1\licenses`; installer places them in `{app}\licenses`.
-- Published v0.1.0 shipped the original four notices; published v0.1.1 and the 0.1.2 candidate ship all six.
+- The 0.1.2 embeds the same six notices as 0.1.1 in both editions: [LICENSE](../LICENSE), [BLOOD-LICENSE.txt](../BLOOD-LICENSE.txt), [Cinzel-OFL.txt](../assets/fonts/Cinzel-OFL.txt), [FFmpeg-LGPLv3.txt](../runtime/LICENSE.txt), [GPLv3.txt](../GPLv3.txt) and [FFmpeg-NOTICE.md](../FFmpeg-NOTICE.md). Portable extracts them to `%LOCALAPPDATA%\Bloop\Blood-v1\licenses`; installer places them in `{app}\licenses`.
+- Published v0.1.0 shipped the original four notices; published v0.1.1 and the 0.1.2 ship all six.
 
 # Bloop 0.1.1
 

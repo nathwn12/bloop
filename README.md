@@ -7,14 +7,14 @@
 
 **A Windows screen recorder with continuous replay, manual recording and screenshots — press a hotkey, keep the moment.**
 
-![Version](https://img.shields.io/badge/version-v0.1.2-F9726E) ![Platform](https://img.shields.io/badge/Windows-10%2022H2%2B%20x64-170F12) ![License](https://img.shields.io/badge/license-MIT-FFF0EA) ![Encoder](https://img.shields.io/badge/video-hardware%20GPU%20required-F9726E)
+![Platform](https://img.shields.io/badge/Windows-10%2022H2%2B%20x64-170F12) ![License](https://img.shields.io/badge/license-MIT-FFF0EA) ![Encoder](https://img.shields.io/badge/video-hardware%20GPU%20required-F9726E)
 
 [Use it](#use-it) • [Configure it](#configure-it) • [Build it](#build-it) • [Licenses](#licenses)
 
 </div>
 <!-- readme-kit:end hero -->
 
-**Current source version: 0.1.2 — local release candidate, not published yet.** The latest published release is [v0.1.1](https://github.com/nathwn12/bloop/releases/tag/v0.1.1) (2027-01-02); [v0.1.0](https://github.com/nathwn12/bloop/releases/tag/v0.1.0) (2027-01-01) remains the prior published release. See [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md) for measured artifacts and [docs/RELEASE.md](docs/RELEASE.md) for the release checklist.
+[Download the latest release of Bloop](https://github.com/nathwn12/bloop/releases/latest)
 
 ## Route to what you need
 
@@ -68,7 +68,7 @@ Press the key combination to save it, or **Esc** to cancel. Shortcuts must be un
 
 ### Top bar and tray
 
-- **Native top bar:** the default Win32 caption is replaced by one 36 px brand row with the Bloop icon, Cinzel Bold wordmark, a clickable `v0.1.2` version pill that opens About, and native minimize, maximize and close buttons. Bloop keeps compact buttons and has no top menu bar.
+- **Native top bar:** the default Win32 caption is replaced by one 36 px brand row with the Bloop icon, Cinzel Bold wordmark, a clickable version pill that opens About, and native minimize, maximize and close buttons. Bloop keeps compact buttons and has no top menu bar.
 - **Tray:** right-click for Open, Screenshot, Record / Stop, Clip and Quit; left-click or double-click opens the window. Closing the window hides it in the tray while replay continues.
 
 ## Configure it
@@ -190,6 +190,6 @@ Proof modes require a working capture device and hardware encoder and are intend
 | **FFmpeg** GPLv3 compliance text | GPLv3 (§4(b)) | [GPLv3.txt](GPLv3.txt) |
 | **FFmpeg** attribution and source offer | Notice | [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) |
 
-Bloop 0.1.1 and the 0.1.2 candidate embed all six notices: portable extracts them to `%LOCALAPPDATA%\Bloop\Blood-v1\licenses`; the installer places them in `{app}\licenses`. Published v0.1.0 binaries shipped only the original four notices. [GPLv3.txt](GPLv3.txt) (§4(b)) and [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) provide the GPLv3 text, prominent FFmpeg attribution, exact configure line, three-year written source offer and relinking guidance for FFmpeg `n9.1-70-g8012bd6348`; see [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).
+Both Bloop editions embed all six notices: portable extracts them to `%LOCALAPPDATA%\Bloop\Blood-v1\licenses`; the installer places them in `{app}\licenses`. Published v0.1.0 binaries shipped only the original four notices. [GPLv3.txt](GPLv3.txt) (§4(b)) and [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) provide the GPLv3 text, prominent FFmpeg attribution, exact configure line, three-year written source offer and relinking guidance for FFmpeg `n9.1-70-g8012bd6348`; see [ffmpeg.org/legal.html](https://ffmpeg.org/legal.html).
 
 Developed by [@nathwn12](https://github.com/nathwn12).

@@ -1,10 +1,10 @@
 # Bloop release checklist
 
-## v0.1.2 release candidate (local, unpublished — prepared 2027-01-02)
+## v0.1.2
 
-Status: **local verified release candidate; not committed, tagged or published.** The latest published release remains [v0.1.1](https://github.com/nathwn12/bloop/releases/tag/v0.1.1), whose historical checklist and measurements are preserved below. No Desktop copies, installed copies, autostart entries or live runtime caches were changed while preparing this candidate.
+[Download Bloop 0.1.2](https://github.com/nathwn12/bloop/releases/tag/v0.1.2). Published January 2, 2027. All uploaded SHA-256 digests match the tested builds.
 
-### Local gate (v0.1.2 candidate)
+### Local gate (v0.1.2)
 
 - [x] Version bumped to `0.1.2` in `package.blood`, `packaging/bloop.iss`, `main.blood` and `native/version.h`; `packaging/build-portable.py` carries no app-version literal and verifies all four (plus regenerates `native/version.h` before compiling).
 - [x] Root cleanup and grouping: `build-portable.py`, `bloop.iss` and `check_repo.py` in `packaging/`; screenshots, `PUBLISH.md`, `RELEASE.md`, `RELEASE-NOTES.md` in `docs/`; repo-local skill at `skills/bloop/SKILL.md`; CI at `.github/workflows/ci.yml` with updated actions (`checkout@v7`, `setup-node@v7` Node 24, `setup-python@v7`).
@@ -13,15 +13,15 @@ Status: **local verified release candidate; not committed, tagged or published.*
 - [x] Portable candidate staged with `python -B packaging/build-portable.py --out DIR`; validated GUI subsystem, icon, fixed VERSIONINFO `0.1.2.0`, clean extraction, missing/corrupt DLL repair, byte-identical extraction of all six notices (resources 208–213), and `--probe` showing `verify_ok=true all 6 files sha256 verified` in an isolated profile.
 - [x] Installer compiled with Inno Setup 7.1.1 from the validated payload; ISCC read all six notice sources and wrote VersionInfo `0.1.2.0`.
 - [x] README, AGENTS, `docs/PUBLISH.md`, `docs/RELEASE-NOTES.md`, `docs/RELEASE.md` and `skills/bloop/SKILL.md` updated for the new layout, candidate status, fixes and measured digests.
-- [x] Headless fixture screenshots regenerated with `tools/shot.ps1` from the 0.1.2 candidate (`docs/setup.png`, `docs/screenshot.png`); both visibly show `v0.1.2`. No desktop capture or live instance interaction was used.
+- [x] Headless fixture screenshots regenerated with `tools/shot.ps1` from the 0.1.2 (`docs/setup.png`, `docs/screenshot.png`); both visibly show `v0.1.2`. No desktop capture or live instance interaction was used.
 - [x] Attribution and license hygiene: six notices embedded/distributed in both editions; no private paths or secrets in tracked files; binaries are `NotSigned`.
-- [ ] Owner review and commit/push of the candidate changes to `main`.
-- [ ] Create tag `v0.1.2` and publish GitHub Release `v0.1.2` with `bloop.exe` and `bloop-setup.exe` matching the digests below, plus compliance links (`GPLv3.txt`, `FFmpeg-NOTICE.md`).
+- [x] Pushed the reviewed source and verified CI.
+- [x] Published v0.1.2 and verified both asset digests.
 - [ ] Refresh Desktop/installed copies only after closing any running Bloop and verifying the published digests.
 - [ ] Hardware-validate NVIDIA NVENC, Intel QSV and APU encoding paths on target machines; current verified encoding evidence is AMD AMF only.
 - [ ] Optional live install/uninstall cycle for 0.1.2 on a disposable profile was not run (to avoid touching live shortcuts/autostart); the installer reuses the validated 0.1.1 script plus the new notice/version payload.
 
-### Candidate artifacts (measured 2027-01-02, not published)
+### Release artifacts (measured 2027-01-02)
 
 Staged locally outside the repository as `bloop.exe` and `bloop-setup.exe`; not on the Desktop and not uploaded.
 
@@ -65,7 +65,7 @@ Published as the v0.1.1 release assets and copied to `%USERPROFILE%\Desktop\bloo
 
 ## v0.1.0 release checklist (published 2027-01-01 — historical)
 
-Historical evidence for the published `v0.1.0` release; current v0.1.2 candidate and v0.1.1 status are above. GitHub repo `https://github.com/nathwn12/bloop` is public and `main` is pushed. Tag and GitHub Release `v0.1.0` are published at https://github.com/nathwn12/bloop/releases/tag/v0.1.0; both assets match the measured digests below.
+Historical evidence for the published `v0.1.0` release; current v0.1.2 and v0.1.1 status are above. GitHub repo `https://github.com/nathwn12/bloop` is public and `main` is pushed. Tag and GitHub Release `v0.1.0` are published at https://github.com/nathwn12/bloop/releases/tag/v0.1.0; both assets match the measured digests below.
 
 ## Local gate
 

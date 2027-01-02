@@ -2,7 +2,7 @@
 
 ## v0.1.1 release (published 2027-01-02)
 
-Status: published as tag/release `v0.1.1` at https://github.com/nathwn12/bloop/releases/tag/v0.1.1. `main` was pushed through release commit `85acf59`; the published assets match the measured digests below. The Desktop copy was not overwritten during finalization because a Bloop process was running (PID 13988); see the Desktop refresh item below.
+Status: published as tag/release `v0.1.1` at https://github.com/nathwn12/bloop/releases/tag/v0.1.1. `main` was pushed through release commit `85acf59`; the published assets match the measured digests below. The Desktop copies were refreshed to the published v0.1.1 assets on 2027-01-02 and verified against the same digests.
 
 ### Local gate (v0.1.1)
 
@@ -14,7 +14,7 @@ Status: published as tag/release `v0.1.1` at https://github.com/nathwn12/bloop/r
 - [x] Headless fixture screenshots regenerated with `tools/shot.ps1` from the v0.1.1 build (`docs/setup.png`, `docs/screenshot.png`), both visibly showing `v0.1.1`.
 - [x] Attribution and license hygiene: six notices embedded/distributed in both editions (`LICENSE`, `BLOOD-LICENSE.txt`, `Cinzel-OFL.txt`, `FFmpeg-LGPLv3.txt`, `GPLv3.txt`, `FFmpeg-NOTICE.md`); no private paths or secrets in tracked files.
 - [x] Final owner verification and publication: `main` pushed through `85acf59`, tag `v0.1.1` created, GitHub Release published at https://github.com/nathwn12/bloop/releases/tag/v0.1.1 with both assets matching the measured digests and the compliance links in the release description.
-- [ ] Desktop artifact refresh: copy verified `bloop.exe` and `bloop-setup.exe` to `%USERPROFILE%\Desktop\bloop\` after quitting the running Bloop process; skipped on 2027-01-02 because Bloop PID 13988 was running and was not killed.
+- [x] Desktop artifact refresh: downloaded the published `bloop.exe` and `bloop-setup.exe` release assets, verified SHA-256, and copied them to `%USERPROFILE%\Desktop\bloop\` on 2027-01-02 while the installed copy remained running; Desktop hashes match the published v0.1.1 assets.
 - [ ] Hardware-validate NVIDIA NVENC, Intel QSV and APU encoding paths on target machines; current verified encoding evidence is AMD AMF only.
 
 ### Published artifacts (measured 2027-01-02)
@@ -24,7 +24,7 @@ Status: published as tag/release `v0.1.1` at https://github.com/nathwn12/bloop/r
 | `bloop.exe` | 128145408 | `83eefd5cd63732aa295f47e1a6975d4389224b433445328473e5413c69a4bea3` |
 | `bloop-setup.exe` | 49560913 | `32755baf580a32ef5ba2be8b17febd197577ddeb1da7342115d3120e15244331` |
 
-Published as the v0.1.1 release assets. Scratch copies remain at `S:\artifacts\_scratch\bloop-v0.1.1-rc-20270102` pending the Desktop refresh; published `v0.1.0` artifacts below are historical and unchanged.
+Published as the v0.1.1 release assets and copied to `%USERPROFILE%\Desktop\bloop\`; the temporary candidate scratch directory was removed after verification. Published `v0.1.0` artifacts below are historical and unchanged.
 
 ## v0.1.0 release checklist (published 2027-01-01 — historical)
 

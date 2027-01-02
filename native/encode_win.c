@@ -413,6 +413,15 @@ int32_t bloop_enc_close(void) {
     return 0;
 }
 
+static void mux_release_alloc(void) {
+    if (!g_fmt) return;
+    if (g_fmt->pb) { avio_close(g_fmt->pb); g_fmt->pb = NULL; }
+    avformat_free_context(g_fmt);
+    g_fmt = NULL;
+    g_header_done = 0;
+    g_video_stream = -1;
+}
+
 int32_t bloop_mux_alloc(int32_t backend, int32_t w, int32_t h, const uint8_t *path, size_t path_len, const uint8_t *extra, size_t extra_len) {
     g_err[0] = 0;
     if (g_fmt) { set_msg("mux already open"); return -121; }
@@ -440,10 +449,10 @@ int32_t bloop_mux_alloc(int32_t backend, int32_t w, int32_t h, const uint8_t *pa
         return ret;
     }
     AVStream *st = avformat_new_stream(g_fmt, codec);
-    if (!st) { set_msg("avformat_new_stream (video) failed"); return -110; }
+    if (!st) { set_msg("avformat_new_stream (video) failed"); mux_release_alloc(); return -110; }
     st->time_base = (AVRational){1, 1000};
     AVCodecContext *pctx = avcodec_alloc_context3(codec);
-    if (!pctx) { set_msg("avcodec_alloc_context3 (mux params) failed"); return -111; }
+    if (!pctx) { set_msg("avcodec_alloc_context3 (mux params) failed"); mux_release_alloc(); return -111; }
     pctx->width = w & ~1;
     pctx->height = h & ~1;
     pctx->pix_fmt = AV_PIX_FMT_YUV420P;
@@ -452,7 +461,7 @@ int32_t bloop_mux_alloc(int32_t backend, int32_t w, int32_t h, const uint8_t *pa
     pctx->color_range = AVCOL_RANGE_MPEG;
     if (extra_len > 0 && extra) {
         pctx->extradata = av_mallocz(extra_len + AV_INPUT_BUFFER_PADDING_SIZE);
-        if (!pctx->extradata) { avcodec_free_context(&pctx); set_msg("av_mallocz extradata failed"); return -111; }
+        if (!pctx->extradata) { avcodec_free_context(&pctx); set_msg("av_mallocz extradata failed"); mux_release_alloc(); return -111; }
         memcpy(pctx->extradata, extra, extra_len);
         pctx->extradata_size = (int)extra_len;
     }
@@ -460,6 +469,7 @@ int32_t bloop_mux_alloc(int32_t backend, int32_t w, int32_t h, const uint8_t *pa
     avcodec_free_context(&pctx);
     if (pret < 0) {
         set_ff_err(pret, "avcodec_parameters_from_context");
+        mux_release_alloc();
         return pret;
     }
     st->time_base = (AVRational){1, 1000};

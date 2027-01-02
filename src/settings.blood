@@ -74,8 +74,24 @@ pub fn settings_path(exe_dir: str) -> str {
 
 pub fn normalize_mode(move set: Settings) -> Settings {
     set.container = "MP4"
+    if set.theme != "light" { set.theme = "dark" }
+    if set.shot_fmt != "JPG" { set.shot_fmt = "PNG" }
+    if set.fps != 60u64 { set.fps = 30u64 }
+    if set.replay_secs == 0u64 { set.replay_secs = 30u64 }
+    if set.preset > 3u64 { set.preset = 3u64 }
+    if set.bitrate_bps > 2147000000u64 { set.bitrate_bps = 2147000000u64 }
     if set.resolution != 720u64 && set.resolution != 1080u64 && set.resolution != 1440u64 { set.resolution = 0u64 }
     set
+}
+
+fn legacy_used(s: Settings) -> bool {
+    let d = Settings {}
+    s.setup_done != d.setup_done || s.theme != d.theme || s.save_dir != d.save_dir ||
+    s.shot_fmt != d.shot_fmt || s.container != d.container || s.fps != d.fps ||
+    s.bitrate_bps != d.bitrate_bps || s.preset != d.preset ||
+    s.replay_secs != d.replay_secs || s.ring_mib != d.ring_mib ||
+    s.hot_shot != d.hot_shot || s.hot_rec != d.hot_rec || s.hot_replay != d.hot_replay ||
+    s.autostart != d.autostart || s.game_mode != d.game_mode || s.resolution != d.resolution
 }
 
 fn load_one(path: str) -> (Settings, bool, bool) needs { std.sys.Fs } {
@@ -110,7 +126,7 @@ pub fn load_settings(exe_dir: str) -> (Settings, str) needs { std.sys.Fs } {
     }
     let legacy = std.path.join(exe_dir.clone(), "settings.json")
     let (s1, corrupt1, foreign1) = load_one(legacy.clone())
-    if !foreign1 && !corrupt1 && (s1.save_dir != "" || s1.setup_done || s1.replay_secs != 30u64 || s1.hot_shot != "" || s1.hot_rec != "" || s1.hot_replay != "") {
+    if !foreign1 && !corrupt1 && legacy_used(s1) {
         return (s1, "loaded legacy settings.json - will migrate to bloop-settings.json on save")
     }
     if corrupt1 {
@@ -121,8 +137,8 @@ pub fn load_settings(exe_dir: str) -> (Settings, str) needs { std.sys.Fs } {
 
 pub fn save_settings(exe_dir: str, set: Settings) -> bool needs { std.sys.Fs, BloopUtil } {
     let path = settings_path(exe_dir.clone())
-    let (old, corrupt, foreign) = load_one(path.clone())
-    if corrupt || foreign { return false }
+    let (_old, _corrupt, foreign) = load_one(path.clone())
+    if foreign { return false }
     let dest = bytes_of(path)
     let data = bytes_of(std.json.encode(set))
     BloopUtil.bloop_store_settings(dest.view_of(), data.view_of()) == 1
@@ -265,4 +281,39 @@ test "legacy container migration preserves manual settings" {
     assert set.container == "MP4"
     assert set.bitrate_bps == 17000000u64
     assert set.game_mode
+}
+
+test "settings normalization bounds invalid persisted values" {
+    let set = normalize_mode(Settings { theme: "blue", shot_fmt: "GIF", fps: 144u64, replay_secs: 0u64, preset: 99u64, bitrate_bps: 9999999999u64, resolution: 900u64 })
+    assert set.theme == "dark"
+    assert set.shot_fmt == "PNG"
+    assert set.fps == 30u64
+    assert set.replay_secs == 30u64
+    assert set.preset == 3u64
+    assert set.bitrate_bps == 2147000000u64
+    assert set.resolution == 0u64
+    let keep = normalize_mode(Settings { theme: "light", shot_fmt: "JPG", fps: 60u64, preset: 0u64, resolution: 1440u64 })
+    assert keep.theme == "light" && keep.shot_fmt == "JPG" && keep.fps == 60u64 && keep.preset == 0u64 && keep.resolution == 1440u64
+}
+
+test "legacy settings detection covers all persisted fields" {
+    assert !legacy_used(Settings {})
+    assert legacy_used(Settings { theme: "light" })
+    assert legacy_used(Settings { fps: 60u64 })
+    assert legacy_used(Settings { shot_fmt: "JPG" })
+    assert legacy_used(Settings { game_mode: true })
+    assert legacy_used(Settings { resolution: 1080u64 })
+}
+
+test "hotkey parser handles modifiers and function keys" {
+    let (m0, v0, ok0) = parse_hotkey("Ctrl+F9")
+    assert ok0 && m0 == 1 && v0 == 0x78
+    let (m1, v1, ok1) = parse_hotkey("ctrl + shift + a")
+    assert ok1 && m1 == 5 && v1 == 65
+    let (m2, v2, ok2) = parse_hotkey("Win+Alt+Space")
+    assert ok2 && m2 == 10 && v2 == 0x20
+    let (_, _, ok3) = parse_hotkey("Ctrl+Shift")
+    assert !ok3
+    let (_, _, ok4) = parse_hotkey("")
+    assert !ok4
 }

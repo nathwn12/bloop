@@ -778,6 +778,16 @@ test "video size respects aspect and ceiling" {
     assert a == 1280u64 && b == 720u64
 }
 
+test "stale frame buffer requires a fresh capture" {
+    let p = Pipeline {}
+    p.frame = Vec.filled<u8>(64u64, 7u8)
+    assert !frame_has_content(p)
+    p.have_frame = true
+    assert frame_has_content(p)
+    p.frame = Vec.filled<u8>(64u64, 0u8)
+    assert !frame_has_content(p)
+}
+
 fn ensure_buffers(mut p: Pipeline, w: u64, h: u64) {
     let need = w * h * 4u64
     if p.frame.len() != need {
@@ -1426,6 +1436,7 @@ pub fn shutdown(mut p: Pipeline) needs { bloop.audio.AudioNative, bloop.encode.B
 }
 
 fn frame_has_content(p: Pipeline) -> bool {
+    if !p.have_frame { return false }
     let n = p.frame.len()
     if n == 0u64 { return false }
     let i: u64 = 0u64

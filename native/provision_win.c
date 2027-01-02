@@ -220,19 +220,22 @@ int bloop_autostart_set(int on) {
 int bloop_autostart_get(void) {
     HKEY key = NULL;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return 0;
-    wchar_t buf[1024];
+    wchar_t buf[2048];
     DWORD size = sizeof(buf);
-    DWORD type;
+    DWORD type = 0;
     LONG r = RegQueryValueExW(key, L"Bloop", NULL, &type, (LPBYTE)buf, &size);
     RegCloseKey(key);
-    wchar_t exe[MAX_PATH], legacy[MAX_PATH + 2];
+    if (r != ERROR_SUCCESS || type != REG_SZ || size < sizeof(wchar_t)) return 0;
+    size_t count = size / sizeof(wchar_t);
+    buf[count - 1] = 0;
+    wchar_t exe[MAX_PATH], legacy[MAX_PATH + 2], tray[MAX_PATH + 10];
     DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
-    if (r == ERROR_SUCCESS && type == REG_SZ && n && n < MAX_PATH &&
-        size == (n + 3) * sizeof(wchar_t) && buf[n+2] == 0) {
-        wsprintfW(legacy, L"\"%s\"", exe);
-        if (!lstrcmpiW(buf, legacy)) bloop_autostart_set(1);
-    }
-    return r == ERROR_SUCCESS ? 1 : 0;
+    if (!n || n >= MAX_PATH) return 0;
+    wsprintfW(legacy, L"\"%s\"", exe);
+    wsprintfW(tray, L"\"%s\" --tray", exe);
+    if (!_wcsicmp(buf, tray)) return 1;
+    if (!_wcsicmp(buf, legacy)) return bloop_autostart_set(1) == 0 ? 1 : 0;
+    return 0;
 }
 
 static HANDLE open_request;

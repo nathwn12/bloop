@@ -6,7 +6,8 @@ $ErrorActionPreference = 'Stop'
 if (-not (Test-Path $Exe)) { throw "Bloop executable not found: $Exe" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $outFull = (Resolve-Path $Out).Path
-$tmp = Join-Path $env:TEMP "bloop-shot-$PID"
+$tempRoot = if ($env:BLOOP_BUILD_TEMP) { $env:BLOOP_BUILD_TEMP } else { $env:TEMP }
+$tmp = Join-Path $tempRoot "bloop-shot-$PID"
 New-Item -ItemType Directory -Force $tmp | Out-Null
 try {
     $copy = Join-Path $tmp "bloop.exe"

@@ -52,13 +52,17 @@ pub fn verify_files(exe_dir: str) -> (bool, str) needs { bloop.settings.BloopUti
 }
 
 pub fn ensure_runtime(exe_dir: str) -> (bool, str) needs { bloop.encode.BloopEncode, bloop.settings.BloopUtil, std.sys.Fs } {
-    let dir = runtime_dir(exe_dir.clone())
-    if runtime_present(exe_dir.clone()) {
-        let irc = bloop.encode.ff_init_runtime(dir.clone())
-        if irc < 0 {
-            return (false, "FFmpeg runtime present but init failed rc=${irc}: ${bloop.encode.ff_last_error()}")
-        }
-        return (true, "FFmpeg runtime ready (provisioned)")
+    if !runtime_present(exe_dir.clone()) {
+        return (false, "Bundled media files are missing. Select Repair media files or restart Bloop.")
     }
-    (false, "Bundled media files are missing. Select Repair media files or restart Bloop.")
+    let (ok, msg) = verify_files(exe_dir.clone())
+    if !ok {
+        return (false, "Bundled media files failed verification (${msg}). Restart Bloop or select Repair media files.")
+    }
+    let dir = runtime_dir(exe_dir.clone())
+    let irc = bloop.encode.ff_init_runtime(dir)
+    if irc < 0 {
+        return (false, "FFmpeg runtime present but init failed rc=${irc}: ${bloop.encode.ff_last_error()}")
+    }
+    (true, "FFmpeg runtime ready - ${msg}")
 }

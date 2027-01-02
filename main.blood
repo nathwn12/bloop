@@ -1,6 +1,6 @@
 namespace bloop
 
-pub const VERSION: str = "0.1.1"
+pub const VERSION: str = "0.1.2"
 
 pub extern service BloopTray {
     fn bloop_menu_theme(dark: i32) -> i32 = "bloop_menu_theme"
@@ -547,12 +547,12 @@ fn fld(mut v: ui.View<Msg>, key: str, label: str, value: str, dark: bool, send: 
 }
 
 
-fn ellipsis(move s: str, max: u64) -> str {
-    if s.len() <= max { return s }
-    let cut = max - 1u64
-    let i = 0u64
-    while i < cut && !s.is_char_boundary(i) { i = i + 1u64 }
-    "undefined…"
+fn ellipsis(s: str, max: u64) -> str {
+    if max == 0u64 { return "" }
+    if s.len() <= max { return s.clone() }
+    let i = max - 1u64
+    while i > 0u64 && !s.is_char_boundary(i) { i = i - 1u64 }
+    "${s[0u64..i]}…"
 }
 
 fn draw_status(s: State, mut v: ui.View<Msg>) {
@@ -1512,4 +1512,12 @@ pub fn main() -> u8 {
         let _svf = save_now(state)
         0u8
     }
+}
+
+test "status ellipsis keeps a UTF-8 safe prefix" {
+    assert ellipsis("Saved.", 62u64) == "Saved."
+    assert ellipsis("abcdef", 4u64) == "abc…"
+    assert ellipsis("ééé", 4u64) == "é…"
+    assert ellipsis("abc", 0u64) == ""
+    assert ellipsis("abc", 3u64) == "abc"
 }

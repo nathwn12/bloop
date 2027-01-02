@@ -1,5 +1,42 @@
 # Bloop release checklist
 
+## v0.1.2 release candidate (local, unpublished — prepared 2027-01-02)
+
+Status: **local verified release candidate; not committed, tagged or published.** The latest published release remains [v0.1.1](https://github.com/nathwn12/bloop/releases/tag/v0.1.1), whose historical checklist and measurements are preserved below. No Desktop copies, installed copies, autostart entries or live runtime caches were changed while preparing this candidate.
+
+### Local gate (v0.1.2 candidate)
+
+- [x] Version bumped to `0.1.2` in `package.blood`, `packaging/bloop.iss`, `main.blood` and `native/version.h`; `packaging/build-portable.py` carries no app-version literal and verifies all four (plus regenerates `native/version.h` before compiling).
+- [x] Root cleanup and grouping: `build-portable.py`, `bloop.iss` and `check_repo.py` in `packaging/`; screenshots, `PUBLISH.md`, `RELEASE.md`, `RELEASE-NOTES.md` in `docs/`; repo-local skill at `skills/bloop/SKILL.md`; CI at `.github/workflows/ci.yml` with updated actions (`checkout@v7`, `setup-node@v7` Node 24, `setup-python@v7`).
+- [x] `blood check` clean; `blood lint` advice-only (exit 0); `blood test` 27/27 passed; `python -B packaging/check_repo.py` OK; `node readme-kit/readme-kit.mjs lint .` PASS (Bloop v0.1.2) on Blood 0.0.30.
+- [x] Bug fixes covered by regressions: UTF-8-safe ellipsis text (no literal `undefined…`), fresh-frame requirement for repeated screenshots, corrupt settings save replacement and full legacy detection/normalization, autostart ownership match, runtime manifest SHA-256 verification before ready, mux allocation cleanup.
+- [x] Portable candidate staged with `python -B packaging/build-portable.py --out DIR`; validated GUI subsystem, icon, fixed VERSIONINFO `0.1.2.0`, clean extraction, missing/corrupt DLL repair, byte-identical extraction of all six notices (resources 208–213), and `--probe` showing `verify_ok=true all 6 files sha256 verified` in an isolated profile.
+- [x] Installer compiled with Inno Setup 7.1.1 from the validated payload; ISCC read all six notice sources and wrote VersionInfo `0.1.2.0`.
+- [x] README, AGENTS, `docs/PUBLISH.md`, `docs/RELEASE-NOTES.md`, `docs/RELEASE.md` and `skills/bloop/SKILL.md` updated for the new layout, candidate status, fixes and measured digests.
+- [x] Headless fixture screenshots regenerated with `tools/shot.ps1` from the 0.1.2 candidate (`docs/setup.png`, `docs/screenshot.png`); both visibly show `v0.1.2`. No desktop capture or live instance interaction was used.
+- [x] Attribution and license hygiene: six notices embedded/distributed in both editions; no private paths or secrets in tracked files; binaries are `NotSigned`.
+- [ ] Owner review and commit/push of the candidate changes to `main`.
+- [ ] Create tag `v0.1.2` and publish GitHub Release `v0.1.2` with `bloop.exe` and `bloop-setup.exe` matching the digests below, plus compliance links (`GPLv3.txt`, `FFmpeg-NOTICE.md`).
+- [ ] Refresh Desktop/installed copies only after closing any running Bloop and verifying the published digests.
+- [ ] Hardware-validate NVIDIA NVENC, Intel QSV and APU encoding paths on target machines; current verified encoding evidence is AMD AMF only.
+- [ ] Optional live install/uninstall cycle for 0.1.2 on a disposable profile was not run (to avoid touching live shortcuts/autostart); the installer reuses the validated 0.1.1 script plus the new notice/version payload.
+
+### Candidate artifacts (measured 2027-01-02, not published)
+
+Staged locally outside the repository as `bloop.exe` and `bloop-setup.exe`; not on the Desktop and not uploaded.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `bloop.exe` | 128146432 | `b65edc55a8485796e1b78aef5028e9be8951375d721ec2e258487a2f41d242e7` |
+| `bloop-setup.exe` | 49561729 | `a1c571671f0b903c35280a53955b72746e25efc17670e12f4630216adf5ed453` |
+
+### Publish command sequence (after owner approval)
+
+1. Review `git diff`, then commit and push `main`.
+2. Re-run the gate: `blood check`, `blood lint`, `blood test`, `python -B packaging/check_repo.py`, `node readme-kit/readme-kit.mjs lint .`.
+3. Rebuild the candidate with `python -B packaging/build-portable.py --out DIR` and ISCC `/DPayload=DIR\bloop.exe /O<DIR> packaging\bloop.iss`; verify both SHA-256 digests match the table above (or update docs first after a deliberate rebuild).
+4. Create tag `v0.1.2` on the approved commit, publish the GitHub Release with both assets and the compliance links, then copy verified assets to the Desktop/installer targets with Bloop closed.
+
 ## v0.1.1 release (published 2027-01-02)
 
 Status: published as tag/release `v0.1.1` at https://github.com/nathwn12/bloop/releases/tag/v0.1.1. `main` was pushed through release commit `85acf59`; the published assets match the measured digests below. The Desktop copies were refreshed to the published v0.1.1 assets on 2027-01-02 and verified against the same digests.
@@ -28,7 +65,7 @@ Published as the v0.1.1 release assets and copied to `%USERPROFILE%\Desktop\bloo
 
 ## v0.1.0 release checklist (published 2027-01-01 — historical)
 
-Historical evidence for the published `v0.1.0` release; current v0.1.1 status is above. GitHub repo `https://github.com/nathwn12/bloop` is public and `main` is pushed. Tag and GitHub Release `v0.1.0` are published at https://github.com/nathwn12/bloop/releases/tag/v0.1.0; both assets match the measured digests below.
+Historical evidence for the published `v0.1.0` release; current v0.1.2 candidate and v0.1.1 status are above. GitHub repo `https://github.com/nathwn12/bloop` is public and `main` is pushed. Tag and GitHub Release `v0.1.0` are published at https://github.com/nathwn12/bloop/releases/tag/v0.1.0; both assets match the measured digests below.
 
 ## Local gate
 
@@ -59,8 +96,8 @@ Both files are in `%USERPROFILE%\Desktop\bloop\` and match `RELEASE-NOTES.md`:
 - [x] GitHub repository created, `main` pushed, and visibility set to public (owner approved).
 - [x] Tag `v0.1.0` and GitHub Release created (published at https://github.com/nathwn12/bloop/releases/tag/v0.1.0).
 - [x] Tracked large binaries decision: keep `runtime/*.dll` (~125.8 MB, including 96.3 MB `avcodec-63.dll`) and 156 `vendor/ffmpeg` files committed in public history for reproducible offline builds; clone size accepted.
-- [x] FFmpeg LGPL v3+ compliance package in repo and v0.1.0 release description: [GPLv3.txt](GPLv3.txt) (§4(b)), [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) (prominent attribution, exact configure line for `n9.1-70-g8012bd6348`, three-year written source offer, relinking guidance).
-- [x] Next rebuild embedding complete in source and verified in a local temp build on 2027-01-02: [GPLv3.txt](GPLv3.txt) and [FFmpeg-NOTICE.md](FFmpeg-NOTICE.md) are embedded as runtime resources 212/213 and provisioned by portable first-run alongside the original four notices; the installer includes all six in `{app}\licenses`. Published v0.1.0 assets remain unchanged and still ship the original four notices; published v0.1.1 supplies all six.
+- [x] FFmpeg LGPL v3+ compliance package in repo and v0.1.0 release description: [GPLv3.txt](../GPLv3.txt) (§4(b)), [FFmpeg-NOTICE.md](../FFmpeg-NOTICE.md) (prominent attribution, exact configure line for `n9.1-70-g8012bd6348`, three-year written source offer, relinking guidance).
+- [x] Next rebuild embedding complete in source and verified in a local temp build on 2027-01-02: [GPLv3.txt](../GPLv3.txt) and [FFmpeg-NOTICE.md](../FFmpeg-NOTICE.md) are embedded as runtime resources 212/213 and provisioned by portable first-run alongside the original four notices; the installer includes all six in `{app}\licenses`. Published v0.1.0 assets remain unchanged and still ship the original four notices; published v0.1.1 supplies all six.
 - [x] Note the unsigned-executable SmartScreen warning on first run (code signing is not configured); documented in README.md and RELEASE-NOTES.md.
 - [ ] Hardware-validate NVIDIA NVENC, Intel QSV and APU encoding paths on target machines; current verified encoding evidence is AMD AMF only.
 - [x] Owner-approved `v0.1.0` GitHub Release published 2027-01-01; live local testing on additional hardware remains open (see hardware-validate item).

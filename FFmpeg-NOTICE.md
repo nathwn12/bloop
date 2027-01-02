@@ -54,4 +54,4 @@ import libraries are in `runtime/` and `vendor/ffmpeg/`).
 This notice accompanies the Bloop GitHub release descriptions and the repository.
 The four notices embedded in the v0.1.0 binaries and the six notices embedded in
 v0.1.1 and later binaries are listed in
-[RELEASE-NOTES.md](RELEASE-NOTES.md#license-and-redistribution).
+[docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md#license-and-redistribution).
